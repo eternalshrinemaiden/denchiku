@@ -48,3 +48,10 @@ char **track_split_artists(const char *artist_tag);
  * запятой, слэш, « & »). Возвращает NULL-терминированный массив строк
  * (g_strfreev) или NULL, если тег пуст. */
 char **track_split_genres(const char *genre_tag);
+
+/* Заглушка альбома, которую подставляет сканер, когда тег альбома отсутствует. */
+#define TRACK_UNKNOWN_ALBUM "Неизвестный альбом"
+
+/* «Сингл» — трек без альбома: тег пуст либо подставлена заглушка
+ * TRACK_UNKNOWN_ALBUM. */
+gboolean track_is_single(const Track *track);

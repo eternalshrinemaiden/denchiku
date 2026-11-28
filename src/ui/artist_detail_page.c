@@ -7,14 +7,6 @@
 #define HERO_COVER_SIZE 180
 #define CARD_COVER_SIZE 150
 
-/* Сканер подставляет это название, когда тег альбома отсутствует. Считаем такие
- * треки «синглами» (у них нет альбома). */
-#define UNKNOWN_ALBUM "Неизвестный альбом"
-
-static gboolean is_unknown_album(const char *album) {
-    return !album || !*album || g_strcmp0(album, UNKNOWN_ALBUM) == 0;
-}
-
 /* ===== карточка альбома для горизонтальной полки ===== */
 
 static void on_album_card_clicked(GtkButton *btn, gpointer user_data) {
@@ -172,7 +164,7 @@ static GtkWidget *create_popular_row(Player *player, Track *t, guint number,
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), t->title ? t->title : "Без названия");
     adw_action_row_set_title_lines(row, 1);
 
-    const char *sub = is_unknown_album(t->album) ? t->artist : t->album;
+    const char *sub = track_is_single(t) ? t->artist : t->album;
     if (sub && *sub) {
         adw_action_row_set_subtitle(row, sub);
         adw_action_row_set_subtitle_lines(row, 1);
@@ -271,7 +263,7 @@ static GPtrArray *collect_albums(GPtrArray *tracks, const char *artist,
 
     for (guint i = 0; i < tracks->len; i++) {
         Track *t = g_ptr_array_index(tracks, i);
-        if (is_unknown_album(t->album)) continue;
+        if (track_is_single(t)) continue;
 
         gboolean is_owner = g_strcmp0(t->album_artist, artist) == 0;
         if (is_owner != only_album_artist) continue;
@@ -375,7 +367,7 @@ AdwNavigationPage *artist_detail_page_create(Player *player,
     GPtrArray *singles = g_ptr_array_new();
     for (guint i = 0; i < artist_tracks->len; i++) {
         Track *t = g_ptr_array_index(artist_tracks, i);
-        if (is_unknown_album(t->album)) g_ptr_array_add(singles, t);
+        if (track_is_single(t)) g_ptr_array_add(singles, t);
     }
 
     /* Популярное: до пяти треков по числу прослушиваний. */

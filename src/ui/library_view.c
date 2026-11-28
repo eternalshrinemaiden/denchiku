@@ -13,6 +13,7 @@ struct _LibraryView {
     ArtistsView *liked_artists; /* «Любимые артисты» */
     GenresView *genres;
     TracksView *tracks;
+    TracksView *singles; /* «Синглы» — треки без альбома */
 };
 
 LibraryView *library_view_new(Player *player, AdwOverlaySplitView *split_view) {
@@ -23,7 +24,8 @@ LibraryView *library_view_new(Player *player, AdwOverlaySplitView *split_view) {
     lv->liked_albums  = albums_view_new(player, split_view, TRUE);
     lv->liked_artists = artists_view_new(player, split_view, TRUE);
     lv->genres  = genres_view_new(player, split_view);
-    lv->tracks  = tracks_view_new(player, split_view);
+    lv->tracks  = tracks_view_new(player, split_view, FALSE);
+    lv->singles = tracks_view_new(player, split_view, TRUE);
     return lv;
 }
 
@@ -34,6 +36,7 @@ void library_view_attach_to_stack(LibraryView *lv, GtkStack *stack) {
     gtk_stack_add_named(stack, artists_view_get_widget(lv->liked_artists), "favorite-artists");
     gtk_stack_add_named(stack, genres_view_get_widget(lv->genres),   "genres");
     gtk_stack_add_named(stack, tracks_view_get_widget(lv->tracks),   "tracks");
+    gtk_stack_add_named(stack, tracks_view_get_widget(lv->singles),  "singles");
 }
 
 void library_view_set_tracks(LibraryView *lv, GPtrArray *tracks) {
@@ -43,6 +46,7 @@ void library_view_set_tracks(LibraryView *lv, GPtrArray *tracks) {
     artists_view_set_tracks(lv->liked_artists, tracks);
     genres_view_set_tracks(lv->genres, tracks);
     tracks_view_set_tracks(lv->tracks, tracks);
+    tracks_view_set_tracks(lv->singles, tracks);
 }
 
 void library_view_regroup_artists(LibraryView *lv, GPtrArray *tracks) {
@@ -68,6 +72,7 @@ void library_view_refresh_playing(LibraryView *lv) {
     artists_view_refresh_playing(lv->liked_artists, uri);
     genres_view_refresh_playing(lv->genres, uri);
     tracks_view_refresh_playing(lv->tracks, uri);
+    tracks_view_refresh_playing(lv->singles, uri);
 }
 
 void library_view_open_album(LibraryView *lv, const char *section,
@@ -83,6 +88,8 @@ void library_view_open_album(LibraryView *lv, const char *section,
         genres_view_open_album(lv->genres, album, album_artist);
     } else if (g_strcmp0(section, "tracks") == 0) {
         tracks_view_open_album(lv->tracks, album, album_artist);
+    } else if (g_strcmp0(section, "singles") == 0) {
+        tracks_view_open_album(lv->singles, album, album_artist);
     } else {
         albums_view_open_album(lv->albums, album, album_artist);
     }
@@ -101,6 +108,8 @@ void library_view_open_artist(LibraryView *lv, const char *section, const char *
         genres_view_open_artist(lv->genres, artist);
     } else if (g_strcmp0(section, "tracks") == 0) {
         tracks_view_open_artist(lv->tracks, artist);
+    } else if (g_strcmp0(section, "singles") == 0) {
+        tracks_view_open_artist(lv->singles, artist);
     } else {
         artists_view_open_artist(lv->artists, artist);
     }
@@ -118,5 +127,6 @@ void library_view_free(LibraryView *lv) {
     artists_view_free(lv->liked_artists);
     genres_view_free(lv->genres);
     tracks_view_free(lv->tracks);
+    tracks_view_free(lv->singles);
     g_free(lv);
 }

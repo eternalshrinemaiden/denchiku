@@ -19,7 +19,6 @@ struct _MediaBrowser {
     GtkColumnViewColumn *col_title;
     GtkColumnViewColumn *col_sub;
     GtkColumnViewColumn *col_year;
-    GtkColumnViewColumn *col_heart;
 
     gboolean syncing_sort;
 };
@@ -105,10 +104,125 @@ static void apply_sort(MediaBrowser *mb) {
     mb->syncing_sort = FALSE;
 }
 
+/* ================= Контекстное меню карточки ================= */
+
+/* Якорь меню: невидимая кнопка-меню и виджет-карточка, с которого читается
+ * текущий элемент. Меню привязываем к GtkMenuButton, потому что popover-детей
+ * поддерживают только такие виджеты (обычный GtkBox/GtkLabel — нет, см.
+ * документацию GtkPopover). */
+typedef struct {
+    MediaBrowser *mb;
+    GtkWidget *card;
+} CardMenuCtx;
+
+static void create_card_menu_popup(GtkMenuButton *button, gpointer user_data) {
+    CardMenuCtx *ctx = user_data;
+    GObject *item = g_object_get_data(G_OBJECT(ctx->card), "media-item");
+    if (!item || !ctx->mb->cfg.make_menu) return;
+
+    GtkWidget *popover = ctx->mb->cfg.make_menu(item, ctx->mb->user_data);
+    if (!popover) return;
+
+    /* Меню появляется под курсором, без стрелки — как контекстное меню
+     * Nautilus. Точка клика сохранена в координатах якоря (см. popup_card_menu). */
+    GdkRectangle *rect = g_object_get_data(G_OBJECT(ctx->card), "menu-point");
+    if (rect) gtk_popover_set_pointing_to(GTK_POPOVER(popover), rect);
+    gtk_popover_set_has_arrow(GTK_POPOVER(popover), FALSE);
+    /* Верхний левый угол меню — у курсора (как в Nautilus), а не по центру. */
+    gtk_widget_set_halign(popover, GTK_ALIGN_START);
+
+    gtk_menu_button_set_popover(button, popover);
+    /* Меню строится заново при каждом открытии: состояние «любимых» могло
+     * измениться. */
+    track_menu_detach_on_close(popover, GTK_WIDGET(button));
+}
+
+static void popup_card_menu(GtkWidget *card, double x, double y) {
+    GtkWidget *btn = g_object_get_data(G_OBJECT(card), "card-menu-button");
+    if (!btn) return;
+
+    /* Координаты клика переводим в систему якоря: popover позиционируется
+     * относительно своей родительской кнопки, а не карточки. */
+    GdkRectangle rect = { (int)x, (int)y, 1, 1 };
+    graphene_point_t p;
+    if (gtk_widget_compute_point(card, btn, &GRAPHENE_POINT_INIT(x, y), &p)) {
+        rect.x = (int)p.x;
+        rect.y = (int)p.y;
+    }
+    g_object_set_data_full(G_OBJECT(card), "menu-point",
+                           g_memdup2(&rect, sizeof rect), g_free);
+
+    gtk_menu_button_popup(GTK_MENU_BUTTON(btn));
+}
+
+static void on_card_secondary_click(GtkGestureClick *gesture, int n_press,
+                                    double x, double y, gpointer user_data) {
+    (void)n_press; (void)user_data;
+    gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+    popup_card_menu(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(gesture)), x, y);
+}
+
+static void on_card_long_press(GtkGestureLongPress *gesture, double x, double y,
+                               gpointer user_data) {
+    (void)user_data;
+    gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+    popup_card_menu(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(gesture)), x, y);
+}
+
+/* Вешает на карточку открытие контекстного меню: правый клик и долгое нажатие.
+ * Долгое нажатие перехватываем в capture-фазе, чтобы после показа меню карточка
+ * не активировалась (не открылась страница). */
+static void attach_card_menu_triggers(GtkWidget *card, MediaBrowser *mb) {
+    if (!mb->cfg.make_menu) return;
+
+    GtkGesture *click = gtk_gesture_click_new();
+    gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), GDK_BUTTON_SECONDARY);
+    gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(click), GTK_PHASE_CAPTURE);
+    g_signal_connect(click, "pressed", G_CALLBACK(on_card_secondary_click), NULL);
+    gtk_widget_add_controller(card, GTK_EVENT_CONTROLLER(click));
+
+    GtkGesture *long_press = gtk_gesture_long_press_new();
+    gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(long_press), GDK_BUTTON_PRIMARY);
+    gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(long_press), GTK_PHASE_CAPTURE);
+    g_signal_connect(long_press, "pressed", G_CALLBACK(on_card_long_press), NULL);
+    gtk_widget_add_controller(card, GTK_EVENT_CONTROLLER(long_press));
+}
+
+/* Оборачивает карточку в GtkOverlay с якорем меню. Якорь — невидимая кнопка во
+ * всю площадь карточки: popover-детей поддерживают только GtkMenuButton, а
+ * покрытие всей карточки делает координаты клика применимыми к якорю. Сам якорь
+ * не ловит клики. Возвращает виджет для ячейки — саму карточку, если меню не
+ * задано. */
+static GtkWidget *wrap_card_with_menu(GtkWidget *card, MediaBrowser *mb) {
+    if (!mb->cfg.make_menu) return card;
+
+    GtkWidget *ov = gtk_overlay_new();
+    gtk_overlay_set_child(GTK_OVERLAY(ov), card);
+
+    GtkWidget *menu_btn = gtk_menu_button_new();
+    gtk_widget_set_opacity(menu_btn, 0.0);
+    gtk_widget_set_can_target(menu_btn, FALSE);
+
+    CardMenuCtx *ctx = g_new0(CardMenuCtx, 1);
+    ctx->mb = mb;
+    ctx->card = card;
+    gtk_menu_button_set_create_popup_func(GTK_MENU_BUTTON(menu_btn),
+                                          create_card_menu_popup, ctx, g_free);
+    g_object_set_data(G_OBJECT(card), "card-menu-button", menu_btn);
+    gtk_overlay_add_overlay(GTK_OVERLAY(ov), menu_btn);
+
+    /* Ячейка теперь — обёртка; саму карточку достают через card_of_cell(). */
+    g_object_set_data(G_OBJECT(ov), "card-content", card);
+
+    attach_card_menu_triggers(card, mb);
+    return ov;
+}
+
 /* ================= GridView фабрики ================= */
 
 static void on_grid_setup(GtkListItemFactory *f, GtkListItem *li, gpointer d) {
-    (void)f; (void)d;
+    (void)f;
+    MediaBrowser *mb = d;
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     gtk_widget_set_margin_top(box, 8);
     gtk_widget_set_margin_bottom(box, 8);
@@ -131,14 +245,22 @@ static void on_grid_setup(GtkListItemFactory *f, GtkListItem *li, gpointer d) {
     gtk_box_append(GTK_BOX(box), title_lbl);
     gtk_box_append(GTK_BOX(box), sub_lbl);
 
-    gtk_list_item_set_child(li, box);
+    gtk_list_item_set_child(li, wrap_card_with_menu(box, mb));
+}
+
+/* Виджет-карточка внутри ячейки: сама ячейка, если обёртки-меню нет. */
+static GtkWidget *card_of_cell(GtkWidget *cell) {
+    GtkWidget *card = g_object_get_data(G_OBJECT(cell), "card-content");
+    return card ? card : cell;
 }
 
 static void on_grid_bind(GtkListItemFactory *f, GtkListItem *li, gpointer d) {
     (void)f;
     MediaBrowser *mb = d;
     GObject *item = gtk_list_item_get_item(li);
-    GtkWidget *box = gtk_list_item_get_child(li);
+    GtkWidget *box = card_of_cell(gtk_list_item_get_child(li));
+    /* Текущий элемент карточки: по нему контекстное меню строит действия. */
+    g_object_set_data(G_OBJECT(box), "media-item", item);
 
     int cover_size = view_controls_get_grid_cover_size(mb->controls);
     int max_chars = cover_size / 8;
@@ -154,12 +276,10 @@ static void on_grid_bind(GtkListItemFactory *f, GtkListItem *li, gpointer d) {
     const char *cov = mb->cfg.get_cover_path ? mb->cfg.get_cover_path(item) : NULL;
     GtkWidget *old = gtk_widget_get_first_child(cover_slot);
     if (old) { ui_detach_cover(old); gtk_box_remove(GTK_BOX(cover_slot), old); }
-    /* Сердце строим на каждую привязку: строки переиспользуются, а пометка
-     * «любимое» относится к конкретному элементу. */
-    GtkWidget *heart = mb->cfg.make_heart ? mb->cfg.make_heart(item) : NULL;
     gtk_box_append(GTK_BOX(cover_slot),
-                   ui_create_cover_with_heart(cov, cover_size,
-                                              mb->cfg.round_covers, heart));
+                   mb->cfg.round_covers
+                       ? ui_create_round_cover_widget(cov, cover_size)
+                       : ui_create_cover_widget(cov, cover_size));
 
     const char *title = mb->cfg.get_title ? mb->cfg.get_title(item) : "";
     gtk_label_set_text(GTK_LABEL(title_lbl), title);
@@ -185,18 +305,20 @@ static void on_grid_activate(GtkGridView *grid, guint pos, gpointer d) {
 /* ================= ColumnView фабрики ================= */
 
 static void on_col_cover_setup(GtkListItemFactory *f, GtkListItem *li, gpointer d) {
-    (void)f; (void)d;
+    (void)f;
+    MediaBrowser *mb = d;
     GtkWidget *slot = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_widget_set_margin_top(slot, 4);
     gtk_widget_set_margin_bottom(slot, 4);
-    gtk_list_item_set_child(li, slot);
+    gtk_list_item_set_child(li, wrap_card_with_menu(slot, mb));
 }
 
 static void on_col_cover_bind(GtkListItemFactory *f, GtkListItem *li, gpointer d) {
     (void)f;
     MediaBrowser *mb = d;
     GObject *item = gtk_list_item_get_item(li);
-    GtkWidget *slot = gtk_list_item_get_child(li);
+    GtkWidget *slot = card_of_cell(gtk_list_item_get_child(li));
+    g_object_set_data(G_OBJECT(slot), "media-item", item);
 
     int size = view_controls_get_list_cover_size(mb->controls);
     const char *cov = mb->cfg.get_cover_path ? mb->cfg.get_cover_path(item) : NULL;
@@ -209,34 +331,38 @@ static void on_col_cover_bind(GtkListItemFactory *f, GtkListItem *li, gpointer d
 }
 
 static void on_col_label_setup(GtkListItemFactory *f, GtkListItem *li, gpointer d) {
-    (void)f; (void)d;
+    (void)f;
+    MediaBrowser *mb = d;
     GtkWidget *lbl = gtk_label_new(NULL);
     gtk_label_set_xalign(GTK_LABEL(lbl), 0.0);
     gtk_label_set_ellipsize(GTK_LABEL(lbl), PANGO_ELLIPSIZE_END);
-    gtk_list_item_set_child(li, lbl);
+    gtk_list_item_set_child(li, wrap_card_with_menu(lbl, mb));
 }
 
 static void on_col_title_bind(GtkListItemFactory *f, GtkListItem *li, gpointer d) {
     (void)f;
     MediaBrowser *mb = d;
     GObject *item = gtk_list_item_get_item(li);
-    gtk_label_set_text(GTK_LABEL(gtk_list_item_get_child(li)), mb->cfg.get_title(item));
+    GtkWidget *lbl = card_of_cell(gtk_list_item_get_child(li));
+    gtk_label_set_text(GTK_LABEL(lbl), mb->cfg.get_title(item));
+    g_object_set_data(G_OBJECT(lbl), "media-item", item);
 }
 
 static void on_col_sub_bind(GtkListItemFactory *f, GtkListItem *li, gpointer d) {
     (void)f;
     MediaBrowser *mb = d;
     GObject *item = gtk_list_item_get_item(li);
-    GtkWidget *lbl = gtk_list_item_get_child(li);
+    GtkWidget *lbl = card_of_cell(gtk_list_item_get_child(li));
     gtk_label_set_text(GTK_LABEL(lbl), mb->cfg.get_subtitle(item));
     gtk_widget_add_css_class(lbl, "dim-label");
+    g_object_set_data(G_OBJECT(lbl), "media-item", item);
 }
 
 static void on_col_year_bind(GtkListItemFactory *f, GtkListItem *li, gpointer d) {
     (void)f;
     MediaBrowser *mb = d;
     GObject *item = gtk_list_item_get_item(li);
-    GtkWidget *lbl = gtk_list_item_get_child(li);
+    GtkWidget *lbl = card_of_cell(gtk_list_item_get_child(li));
     guint yr = mb->cfg.get_year(item);
     if (yr > 0) {
         char *ys = g_strdup_printf("%u", yr);
@@ -246,25 +372,7 @@ static void on_col_year_bind(GtkListItemFactory *f, GtkListItem *li, gpointer d)
         gtk_label_set_text(GTK_LABEL(lbl), "—");
     }
     gtk_widget_add_css_class(lbl, "dim-label");
-}
-
-static void on_col_heart_setup(GtkListItemFactory *f, GtkListItem *li, gpointer d) {
-    (void)f; (void)d;
-    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    gtk_widget_set_halign(box, GTK_ALIGN_END);
-    gtk_widget_set_valign(box, GTK_ALIGN_CENTER);
-    gtk_list_item_set_child(li, box);
-}
-
-static void on_col_heart_bind(GtkListItemFactory *f, GtkListItem *li, gpointer d) {
-    (void)f;
-    MediaBrowser *mb = d;
-    GObject *item = gtk_list_item_get_item(li);
-    GtkWidget *box = gtk_list_item_get_child(li);
-    GtkWidget *old = gtk_widget_get_first_child(box);
-    if (old) gtk_box_remove(GTK_BOX(box), old);
-    GtkWidget *heart = mb->cfg.make_heart ? mb->cfg.make_heart(item) : NULL;
-    if (heart) gtk_box_append(GTK_BOX(box), heart);
+    g_object_set_data(G_OBJECT(lbl), "media-item", item);
 }
 
 static void on_col_activate(GtkColumnView *cv, guint pos, gpointer d) {
@@ -297,14 +405,14 @@ MediaBrowser *media_browser_new(GListStore *store,
     g_signal_connect(mb->col_view, "activate", G_CALLBACK(on_col_activate), mb);
 
     GtkListItemFactory *f_cov = gtk_signal_list_item_factory_new();
-    g_signal_connect(f_cov, "setup", G_CALLBACK(on_col_cover_setup), NULL);
+    g_signal_connect(f_cov, "setup", G_CALLBACK(on_col_cover_setup), mb);
     g_signal_connect(f_cov, "bind", G_CALLBACK(on_col_cover_bind), mb);
     mb->col_cover = gtk_column_view_column_new("", f_cov);
     gtk_column_view_column_set_fixed_width(mb->col_cover, 60);
     gtk_column_view_append_column(mb->col_view, mb->col_cover);
 
     GtkListItemFactory *f_title = gtk_signal_list_item_factory_new();
-    g_signal_connect(f_title, "setup", G_CALLBACK(on_col_label_setup), NULL);
+    g_signal_connect(f_title, "setup", G_CALLBACK(on_col_label_setup), mb);
     g_signal_connect(f_title, "bind", G_CALLBACK(on_col_title_bind), mb);
     mb->col_title = gtk_column_view_column_new(
         mb->cfg.title_col_name ? mb->cfg.title_col_name : "Название", f_title);
@@ -316,7 +424,7 @@ MediaBrowser *media_browser_new(GListStore *store,
 
     if (mb->cfg.get_subtitle) {
         GtkListItemFactory *f_sub = gtk_signal_list_item_factory_new();
-        g_signal_connect(f_sub, "setup", G_CALLBACK(on_col_label_setup), NULL);
+        g_signal_connect(f_sub, "setup", G_CALLBACK(on_col_label_setup), mb);
         g_signal_connect(f_sub, "bind", G_CALLBACK(on_col_sub_bind), mb);
         mb->col_sub = gtk_column_view_column_new(
             mb->cfg.subtitle_col_name ? mb->cfg.subtitle_col_name : "Исполнитель", f_sub);
@@ -328,7 +436,7 @@ MediaBrowser *media_browser_new(GListStore *store,
     }
     if (mb->cfg.get_year && mb->cfg.year_col_name) {
         GtkListItemFactory *f_yr = gtk_signal_list_item_factory_new();
-        g_signal_connect(f_yr, "setup", G_CALLBACK(on_col_label_setup), NULL);
+        g_signal_connect(f_yr, "setup", G_CALLBACK(on_col_label_setup), mb);
         g_signal_connect(f_yr, "bind", G_CALLBACK(on_col_year_bind), mb);
         mb->col_year = gtk_column_view_column_new(mb->cfg.year_col_name, f_yr);
         gtk_column_view_column_set_fixed_width(mb->col_year, 80);
@@ -336,16 +444,6 @@ MediaBrowser *media_browser_new(GListStore *store,
         gtk_column_view_column_set_sorter(mb->col_year, s_yr);
         g_object_unref(s_yr);
         gtk_column_view_append_column(mb->col_view, mb->col_year);
-    }
-
-    /* Колонка-«сердце» в режиме списка (в сетке сердце лежит на обложке). */
-    if (mb->cfg.make_heart) {
-        GtkListItemFactory *f_heart = gtk_signal_list_item_factory_new();
-        g_signal_connect(f_heart, "setup", G_CALLBACK(on_col_heart_setup), NULL);
-        g_signal_connect(f_heart, "bind", G_CALLBACK(on_col_heart_bind), mb);
-        mb->col_heart = gtk_column_view_column_new("", f_heart);
-        gtk_column_view_column_set_fixed_width(mb->col_heart, 48);
-        gtk_column_view_append_column(mb->col_view, mb->col_heart);
     }
 
     /* Сортер таблицы становится сортером общей модели — сетка и список
@@ -361,7 +459,7 @@ MediaBrowser *media_browser_new(GListStore *store,
     /* Сетка */
     GtkNoSelection *grid_sel = gtk_no_selection_new(G_LIST_MODEL(g_object_ref(mb->sort_model)));
     GtkListItemFactory *gf = gtk_signal_list_item_factory_new();
-    g_signal_connect(gf, "setup", G_CALLBACK(on_grid_setup), NULL);
+    g_signal_connect(gf, "setup", G_CALLBACK(on_grid_setup), mb);
     g_signal_connect(gf, "bind", G_CALLBACK(on_grid_bind), mb);
 
     mb->grid_view = GTK_GRID_VIEW(gtk_grid_view_new(GTK_SELECTION_MODEL(grid_sel), gf));
@@ -406,13 +504,13 @@ void media_browser_refresh(MediaBrowser *mb) {
         gtk_column_view_column_set_fixed_width(mb->col_cover, list_cov + 16);
 
         GtkListItemFactory *gf = gtk_signal_list_item_factory_new();
-        g_signal_connect(gf, "setup", G_CALLBACK(on_grid_setup), NULL);
+        g_signal_connect(gf, "setup", G_CALLBACK(on_grid_setup), mb);
         g_signal_connect(gf, "bind", G_CALLBACK(on_grid_bind), mb);
         gtk_grid_view_set_factory(mb->grid_view, gf);
         g_object_unref(gf);
 
         GtkListItemFactory *cf = gtk_signal_list_item_factory_new();
-        g_signal_connect(cf, "setup", G_CALLBACK(on_col_cover_setup), NULL);
+        g_signal_connect(cf, "setup", G_CALLBACK(on_col_cover_setup), mb);
         g_signal_connect(cf, "bind", G_CALLBACK(on_col_cover_bind), mb);
         gtk_column_view_column_set_factory(mb->col_cover, cf);
         g_object_unref(cf);
@@ -426,7 +524,6 @@ void media_browser_free(MediaBrowser *mb) {
     if (mb->col_title) g_object_unref(mb->col_title);
     if (mb->col_sub) g_object_unref(mb->col_sub);
     if (mb->col_year) g_object_unref(mb->col_year);
-    if (mb->col_heart) g_object_unref(mb->col_heart);
     if (mb->sort_model) g_object_unref(mb->sort_model);
     if (mb->store) g_object_unref(mb->store);
     g_free(mb);

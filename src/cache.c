@@ -7,6 +7,11 @@
  * теперь GKeyFile собирается только транзиентно при загрузке и записи. */
 #define CACHE_FLUSH_DELAY_MS 1500
 
+/* Версия схемы кэша. Меняем при несовместимом изменении сохраняемых данных —
+ * тогда один раз перечитываем медиатеку, чтобы старые записи не «залипли».
+ * v2: обложки стали per-track (файл по хешу картинки), а не per-album. */
+#define CACHE_VERSION 2
+
 static char *get_cache_filepath(void) {
     char *dir = g_build_filename(g_get_user_cache_dir(), "denchiku", NULL);
     g_mkdir_with_parents(dir, 0755);
@@ -20,28 +25,11 @@ static char *get_cache_filepath(void) {
 static GMutex      g_lock;
 static GHashTable *g_tracks;   /* char* uri -> Track* (кэш владеет ссылкой) */
 
-/* Мемоизация INI-текста группы на трек, чтобы при flush пересобирать текст
- * только у изменившихся треков, а не у всей медиатеки. Актуальность — по
- * указателю на Track: при изменении в кэш кладётся новый объект, поэтому
- * отдельная инвалидация не нужна, достаточно чистить записи удалённых uri. */
-typedef struct {
-    const Track *track;
-    char *text;
-} GroupMemo;
-
-static GHashTable *g_group_memo; /* char* uri -> GroupMemo* */
-
 static gboolean    g_loaded;
 static gboolean    g_dirty;
 static guint       g_flush_id; /* id источника отложенной записи (0 — нет) */
 
 static void schedule_flush_locked(void);
-
-static void group_memo_free(gpointer data) {
-    GroupMemo *m = data;
-    g_free(m->text);
-    g_free(m);
-}
 
 /* ===== сериализация =====
  * На диск пишем INI-текст напрямую из таблицы (без промежуточного GKeyFile):
@@ -171,10 +159,19 @@ static void load_file_locked(void) {
         return;
     }
 
+    /* Несовместимая схема — игнорируем кэш: сканер перечитает медиатеку, и
+     * записи будут записаны в новом формате. */
+    int version = g_key_file_get_integer(kf, "meta", "cache_version", NULL);
+    if (version != CACHE_VERSION) {
+        g_key_file_free(kf);
+        return;
+    }
+
     gboolean legacy = FALSE;
     gsize n = 0;
     char **groups = g_key_file_get_groups(kf, &n);
     for (gsize i = 0; i < n; i++) {
+        if (g_strcmp0(groups[i], "meta") == 0) continue;
         Track *t = track_from_group(kf, groups[i]);
         if (!t) continue;
 
@@ -182,7 +179,9 @@ static void load_file_locked(void) {
         if (g_strcmp0(groups[i], canon) != 0) legacy = TRUE;
         g_free(canon);
 
-        g_hash_table_replace(g_tracks, g_strdup(t->uri), t); /* владение t */
+        /* Ключ — сам uri трека: g_tracks владеет объектом, поэтому строка
+         * живёт ровно столько же, отдельная копия не нужна. */
+        g_hash_table_replace(g_tracks, t->uri, t); /* владение t */
     }
     g_strfreev(groups);
     g_key_file_free(kf);
@@ -195,42 +194,29 @@ static void load_file_locked(void) {
 static void ensure_loaded_locked(void) {
     if (g_loaded) return;
     g_loaded = TRUE;
-    g_tracks = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+    /* Ключом служит uri самого трека, значение владеет объектом Track. Отдельного
+     * g_free для ключа нет: строку освобождает track_unref вместе с треком
+     * (иначе uri дублировался бы на каждый трек впустую). */
+    g_tracks = g_hash_table_new_full(g_str_hash, g_str_equal, NULL,
                                      (GDestroyNotify)track_unref);
-    g_group_memo = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
-                                         group_memo_free);
     load_file_locked();
 }
 
 /* ===== отложенная атомарная запись ===== */
 
 /* Готовый INI-текст всей медиатеки. Вызывается с удержанным g_lock;
- * освобождать результат через g_free. */
+ * освобождать результат через g_free. Собираем каждый flush заново: держать
+ * готовый текст всех треков в памяти постоянно (прежняя мемоизация) означало
+ * вторую полную копию медиатеки, растущую линейно с её размером. Запись идёт
+ * редко и в фоновом потоке, поэтому пересборка дешевле постоянной памяти. */
 static char *serialize_locked_data(void) {
     GString *out = g_string_new(NULL);
+    g_string_append_printf(out, "[meta]\ncache_version=%d\n\n", CACHE_VERSION);
     GHashTableIter it;
     gpointer key, value;
     g_hash_table_iter_init(&it, g_tracks);
-    while (g_hash_table_iter_next(&it, &key, &value)) {
-        const char *uri = key;
-        const Track *t = value;
-
-        GroupMemo *m = g_hash_table_lookup(g_group_memo, uri);
-        if (!m) {
-            m = g_new0(GroupMemo, 1);
-            g_hash_table_insert(g_group_memo, g_strdup(uri), m);
-        }
-        /* Тексты неизменившихся треков переиспользуем; пересобираем только те,
-         * у которых сменился объект (значит, поменялись метаданные/паспорт). */
-        if (m->track != t) {
-            g_free(m->text);
-            GString *group = g_string_new(NULL);
-            track_append_ini(group, t);
-            m->text = g_string_free(group, FALSE);
-            m->track = t;
-        }
-        g_string_append(out, m->text);
-    }
+    while (g_hash_table_iter_next(&it, &key, &value))
+        track_append_ini(out, (const Track *)value);
     return g_string_free(out, FALSE);
 }
 
@@ -293,7 +279,9 @@ static void put_track_locked(const Track *t) {
     /* Тот же объект уже канонический (типовой случай: скан вернул неизменённый
      * трек из кэша) — ничего не меняем и не пишем на диск. */
     if (g_hash_table_lookup(g_tracks, t->uri) == t) return;
-    g_hash_table_replace(g_tracks, g_strdup(t->uri), track_ref((Track *)t));
+    /* Ключ — uri хранимого трека: значение держит на него ссылку, поэтому строка
+     * живёт столько же и дублировать её не нужно. */
+    g_hash_table_replace(g_tracks, t->uri, track_ref((Track *)t));
     schedule_flush_locked();
 }
 
@@ -334,7 +322,6 @@ void cache_save_tracks(GPtrArray *tracks) {
     g_mutex_lock(&g_lock);
     ensure_loaded_locked();
     g_hash_table_remove_all(g_tracks);
-    g_hash_table_remove_all(g_group_memo);
     if (tracks) {
         for (guint i = 0; i < tracks->len; i++)
             put_track_locked(g_ptr_array_index(tracks, i));
@@ -354,7 +341,6 @@ void cache_remove_uri(const char *uri) {
     if (!uri) return;
     g_mutex_lock(&g_lock);
     ensure_loaded_locked();
-    g_hash_table_remove(g_group_memo, uri);
     if (g_hash_table_remove(g_tracks, uri)) schedule_flush_locked();
     g_mutex_unlock(&g_lock);
 }
@@ -376,8 +362,7 @@ gboolean cache_rename_uri(const char *old_uri, const char *new_uri,
         moved->mtime = mtime;
         moved->size = size;
         g_hash_table_remove(g_tracks, old_uri);
-        g_hash_table_remove(g_group_memo, old_uri);
-        g_hash_table_replace(g_tracks, g_strdup(new_uri), moved);
+        g_hash_table_replace(g_tracks, moved->uri, moved);
         schedule_flush_locked();
         ok = TRUE;
     }
@@ -419,7 +404,6 @@ void cache_prune_missing(GHashTable *present_uris) {
     g_hash_table_iter_init(&it, g_tracks);
     while (g_hash_table_iter_next(&it, &key, &value)) {
         if (!present_uris || !g_hash_table_contains(present_uris, key)) {
-            g_hash_table_remove(g_group_memo, key);
             g_hash_table_iter_remove(&it);
             changed = TRUE;
         }

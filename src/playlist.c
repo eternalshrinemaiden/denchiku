@@ -220,7 +220,7 @@ GPtrArray *playlist_load_uris(const Playlist *pl) {
 static Track *track_from_uri(const char *uri) {
     char *fs = g_filename_from_uri(uri, NULL, NULL);
     char *base = fs ? g_path_get_basename(fs) : g_strdup(uri);
-    Track *t = track_new(uri, base, "Неизвестный исполнитель", "Неизвестный альбом",
+    Track *t = track_new(uri, base, "Неизвестный исполнитель", TRACK_UNKNOWN_ALBUM,
                          NULL, "Без жанра", 0, 0, NULL, 0, NULL, 0);
     g_free(base);
     g_free(fs);

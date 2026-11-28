@@ -44,11 +44,6 @@ static ArtistItem *artist_item_new(const char *name, const char *cover_path) {
 static const char *get_item_name(GObject *obj)  { return MC_ARTIST_ITEM(obj)->name; }
 static const char *get_item_cover(GObject *obj) { return MC_ARTIST_ITEM(obj)->cover_path; }
 
-/* Кнопка-«сердце» на карточке исполнителя: пометка любимого исполнителя. */
-static GtkWidget *make_artist_heart(GObject *obj) {
-    return favorite_artist_button_new(MC_ARTIST_ITEM(obj)->name);
-}
-
 struct _ArtistsView {
     Player *player;
     GPtrArray *tracks;
@@ -193,6 +188,32 @@ static void on_favorites_changed(gpointer user_data) {
     if (arv->liked_only) rebuild_store(arv);
 }
 
+/* Треки исполнителя в порядке номеров. Возвращает новый массив заимствованных
+ * Track* — владеет только массивом. */
+static GPtrArray *collect_artist_tracks(ArtistsView *arv, const char *artist) {
+    GPtrArray *out = g_ptr_array_new();
+    GPtrArray *bucket = arv->index ? g_hash_table_lookup(arv->index, artist) : NULL;
+    if (bucket) {
+        for (guint i = 0; i < bucket->len; i++) {
+            g_ptr_array_add(out, g_ptr_array_index(bucket, i));
+        }
+    }
+    g_ptr_array_sort(out, ui_compare_tracks_by_number);
+    return out;
+}
+
+/* Контекстное меню карточки исполнителя (правый клик / долгое нажатие). Массив
+ * треков живёт вместе с popover — его используют действия меню. */
+static GtkWidget *make_artist_menu(GObject *item, gpointer user_data) {
+    ArtistsView *arv = user_data;
+    const char *artist = get_item_name(item);
+    GPtrArray *tracks = collect_artist_tracks(arv, artist);
+    GtkWidget *popover = artist_menu_popover_new(arv->player, tracks, artist);
+    g_object_set_data_full(G_OBJECT(popover), "menu-tracks", tracks,
+                           (GDestroyNotify)g_ptr_array_unref);
+    return popover;
+}
+
 ArtistsView *artists_view_new(Player *player, AdwOverlaySplitView *split_view, gboolean liked_only) {
     ArtistsView *arv = g_new0(ArtistsView, 1);
     arv->player = player;
@@ -208,7 +229,7 @@ ArtistsView *artists_view_new(Player *player, AdwOverlaySplitView *split_view, g
         .get_subtitle = NULL,
         .get_cover_path = get_item_cover,
         .get_year = NULL,
-        .make_heart = make_artist_heart,
+        .make_menu = make_artist_menu,
         .round_covers = TRUE,
     };
 

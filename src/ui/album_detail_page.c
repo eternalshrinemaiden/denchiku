@@ -808,21 +808,13 @@ AdwNavigationPage *album_detail_page_create(Player *player,
                                             GtkListBox **out_track_list) {
     if (!all_tracks || !album_name) return NULL;
 
-    GPtrArray *filtered = g_ptr_array_new();
-    for (guint i = 0; i < all_tracks->len; i++) {
-        Track *t = g_ptr_array_index(all_tracks, i);
-        if (g_strcmp0(t->album, album_name) == 0 &&
-            g_strcmp0(t->album_artist, album_artist) == 0) {
-            g_ptr_array_add(filtered, t);
-        }
-    }
+    GPtrArray *filtered = ui_collect_album_tracks(all_tracks, album_name, album_artist);
 
     if (filtered->len == 0) {
         g_ptr_array_unref(filtered);
         return NULL;
     }
 
-    g_ptr_array_sort(filtered, ui_compare_tracks_by_number);
     Track *first = g_ptr_array_index(filtered, 0);
 
     GtkWidget *outer_scroll = gtk_scrolled_window_new();

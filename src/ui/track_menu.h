@@ -89,6 +89,15 @@ void       track_favorite_button_set_uri(GtkWidget *button, const char *uri);
 GtkWidget *favorite_album_button_new(const char *album, const char *album_artist);
 GtkWidget *favorite_artist_button_new(const char *artist);
 
+/* Контекстные меню карточек альбома/исполнителя в разделах медиатеки. tracks —
+ * заимствованный массив треков сущности (живёт у вызывающего, используется
+ * пунктами «Воспроизвести»/«Добавить в очередь»). Меню строится заново при
+ * каждом открытии: состояние «любимых» могло измениться. */
+GtkWidget *album_menu_popover_new(Player *player, GPtrArray *tracks,
+                                  const char *album, const char *album_artist);
+GtkWidget *artist_menu_popover_new(Player *player, GPtrArray *tracks,
+                                   const char *artist);
+
 /* Обновляет все созданные кнопки-«сердечки» (треки, альбомы, исполнители) по
  * текущему состоянию. */
 void       track_menu_refresh_favorites(void);

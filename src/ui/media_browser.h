@@ -8,8 +8,10 @@ typedef struct _MediaBrowser MediaBrowser;
 typedef const char *(*MediaItemTextFn)(GObject *item);
 typedef guint       (*MediaItemYearFn)(GObject *item);
 typedef void        (*MediaItemActivatedFn)(GObject *item, gpointer user_data);
-/* Строит кнопку-«сердце» (любимое) для элемента карточки. */
-typedef GtkWidget  *(*MediaItemHeartFn)(GObject *item);
+/* Строит контекстное меню (popover) для элемента карточки. user_data — тот же,
+ * что передан в media_browser_new. Меню пересоздаётся при каждом открытии:
+ * состояние «любимых» могло измениться. */
+typedef GtkWidget  *(*MediaItemMenuFn)(GObject *item, gpointer user_data);
 
 typedef struct {
     const char *title_col_name;
@@ -21,8 +23,9 @@ typedef struct {
     MediaItemTextFn get_cover_path;
     MediaItemYearFn get_year;       /* Может быть NULL */
 
-    /* Кнопка-«сердце» на карточке. NULL — карточки без пометки «любимое». */
-    MediaItemHeartFn make_heart;
+    /* Контекстное меню карточки (правый клик / долгое нажатие).
+     * NULL — карточки без контекстного меню. */
+    MediaItemMenuFn make_menu;
 
     /* Обрезать обложки по кругу (исполнители). */
     gboolean round_covers;

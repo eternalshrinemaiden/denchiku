@@ -47,6 +47,11 @@ char **track_split_genres(const char *genre_tag) {
     return split_by_regex(genre_tag, tag_split_regex(FALSE));
 }
 
+gboolean track_is_single(const Track *t) {
+    if (!t || !t->album || !*t->album) return TRUE;
+    return g_strcmp0(t->album, TRACK_UNKNOWN_ALBUM) == 0;
+}
+
 Track *track_new(const char *uri, const char *title, const char *artist,
                  const char *album, const char *album_artist, const char *genre,
                  guint track_number, guint disc_number, const char *disc_subtitle,

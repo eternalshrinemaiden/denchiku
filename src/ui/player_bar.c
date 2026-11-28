@@ -9,7 +9,7 @@
 
 /* Размытый фон бара на основе обложки трека. */
 #define BACKGROUND_SIZE 96
-#define BACKGROUND_BLUR 42.0
+#define BACKGROUND_BLUR 84.0
 #define BACKGROUND_SCRIM 0.60        /* затемнение/подсветка в тёмной теме */
 #define BACKGROUND_SCRIM_LIGHT 0.80  /* белая подсветка в светлой теме */
 
@@ -310,12 +310,18 @@ static void denchiku_player_bar_root_init(DenchikuPlayerBarRoot *self) {
     gtk_widget_set_layout_manager(GTK_WIDGET(self), layout);
 }
 
-static char *format_time_ns(gint64 ns) {
-    if (ns <= 0) return g_strdup("0:00");
+/* Форматирует время в буфер вызывающего. Тик прогресса идёт 4 раза в секунду,
+ * поэтому выделять строку под каждое значение (как раньше через g_strdup)
+ * незачем — пишем прямо в стек. Буфера хватает на «MMM:SS». */
+static void format_time_ns(gint64 ns, char *buf, gsize size) {
+    if (ns <= 0) {
+        g_strlcpy(buf, "0:00", size);
+        return;
+    }
     gint64 total_sec = ns / GST_SECOND;
     gint64 mins = total_sec / 60;
     gint64 secs = total_sec % 60;
-    return g_strdup_printf("%" G_GINT64_FORMAT ":%02" G_GINT64_FORMAT, mins, secs);
+    g_snprintf(buf, size, "%" G_GINT64_FORMAT ":%02" G_GINT64_FORMAT, mins, secs);
 }
 
 static void on_prev_clicked(GtkButton *btn, gpointer user_data) {
@@ -388,9 +394,9 @@ static gboolean on_range_change_value(GtkRange *range, GtkScrollType scroll, dou
     double clamped = CLAMP(value, gtk_adjustment_get_lower(adj), gtk_adjustment_get_upper(adj));
     gint64 target_ns = (gint64)(clamped * (double)GST_SECOND);
 
-    char *pos_str = format_time_ns(target_ns);
-    gtk_label_set_text(pb->pos_label, pos_str);
-    g_free(pos_str);
+    char pos_buf[32];
+    format_time_ns(target_ns, pos_buf, sizeof pos_buf);
+    gtk_label_set_text(pb->pos_label, pos_buf);
 
     if (!pb->pointer_down) {
         player_seek(pb->player, target_ns);
@@ -422,12 +428,12 @@ static gboolean on_progress_tick(gpointer user_data) {
         }
         gtk_range_set_value(GTK_RANGE(pb->seek_scale), pos_sec);
 
-        char *pos_str = format_time_ns(pos);
-        char *dur_str = format_time_ns(dur);
-        gtk_label_set_text(pb->pos_label, pos_str);
-        gtk_label_set_text(pb->dur_label, dur_str);
-        g_free(pos_str);
-        g_free(dur_str);
+        char pos_buf[32];
+        char dur_buf[32];
+        format_time_ns(pos, pos_buf, sizeof pos_buf);
+        format_time_ns(dur, dur_buf, sizeof dur_buf);
+        gtk_label_set_text(pb->pos_label, pos_buf);
+        gtk_label_set_text(pb->dur_label, dur_buf);
     }
 
     return G_SOURCE_CONTINUE;

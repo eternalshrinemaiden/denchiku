@@ -117,6 +117,20 @@ static void on_fav_button_destroyed(gpointer data, GObject *where) {
     if (favorite_buttons) g_ptr_array_remove(favorite_buttons, where);
 }
 
+/* Единая точка пометки сущности (альбома/исполнителя) «любимой»: и сердечко на
+ * странице, и пункт меню карточки идут через неё, чтобы обновление полок
+ * «Любимые» и остальных сердечек не разъезжалось. album_kind — пометка альбома
+ * (тогда key — название, album_artist — исполнитель), иначе исполнителя. */
+static void entity_favorite_set(gboolean album_kind, const char *key,
+                                const char *album_artist, gboolean liked) {
+    if (album_kind) {
+        favorites_album_set_liked(key, album_artist, liked);
+    } else {
+        favorites_artist_set_liked(key, liked);
+    }
+    track_menu_refresh_favorites();
+}
+
 static void on_favorite_button_clicked(GtkButton *btn, gpointer user_data) {
     (void)user_data;
     int kind = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(btn), "fav-kind"));
@@ -127,14 +141,11 @@ static void on_favorite_button_clicked(GtkButton *btn, gpointer user_data) {
      * держим ссылку на время вызова. */
     g_object_ref(btn);
     if (kind == FAV_ALBUM) {
-        favorites_album_set_liked(g_object_get_data(G_OBJECT(btn), "fav-album"),
-                                  g_object_get_data(G_OBJECT(btn), "fav-album-artist"),
-                                  desired);
-        /* Могли измениться полки «Любимые» и другие сердца-сущности. */
-        track_menu_refresh_favorites();
+        entity_favorite_set(TRUE, g_object_get_data(G_OBJECT(btn), "fav-album"),
+                            g_object_get_data(G_OBJECT(btn), "fav-album-artist"), desired);
     } else if (kind == FAV_ARTIST) {
-        favorites_artist_set_liked(g_object_get_data(G_OBJECT(btn), "fav-artist"), desired);
-        track_menu_refresh_favorites();
+        entity_favorite_set(FALSE, g_object_get_data(G_OBJECT(btn), "fav-artist"),
+                            NULL, desired);
     } else {
         const char *uri = g_object_get_data(G_OBJECT(btn), "fav-uri");
         if (uri && playlist_toggle_favorite_cb) {
@@ -219,6 +230,183 @@ void track_menu_refresh_favorites(void) {
     for (guint i = 0; i < favorite_buttons->len; i++) {
         update_favorite_button(g_ptr_array_index(favorite_buttons, i));
     }
+}
+
+/* ===== контекстные меню карточек альбома/исполнителя =====
+ * Действия относятся к целой сущности (альбому или исполнителю), поэтому их
+ * состояние (проигрыватель, треки, ключи пометки) живёт в структуре, привязанной
+ * к popover. Меню строится заново на каждое открытие — пометка «любимое» могла
+ * измениться (см. make_menu в media_browser). */
+
+enum { ENTITY_ALBUM, ENTITY_ARTIST };
+
+typedef struct {
+    int kind;
+    Player *player;
+    GPtrArray *tracks;    /* заимствованный массив треков сущности */
+    char *album;
+    char *album_artist;
+    char *artist;
+} EntityMenuActions;
+
+static void entity_menu_actions_free(gpointer data) {
+    EntityMenuActions *m = data;
+    g_free(m->album);
+    g_free(m->album_artist);
+    g_free(m->artist);
+    g_free(m);
+}
+
+static void on_entity_play(GSimpleAction *action, GVariant *param, gpointer user_data) {
+    (void)action; (void)param;
+    EntityMenuActions *m = user_data;
+    if (m->player && m->tracks && m->tracks->len > 0) {
+        player_set_queue_and_play(m->player, m->tracks, 0);
+    }
+}
+
+static void on_entity_append(GSimpleAction *action, GVariant *param, gpointer user_data) {
+    (void)action; (void)param;
+    EntityMenuActions *m = user_data;
+    if (!m->player || !m->tracks) return;
+    for (guint i = 0; i < m->tracks->len; i++) {
+        player_add_to_queue(m->player, g_ptr_array_index(m->tracks, i), FALSE);
+    }
+}
+
+static void on_entity_go_to_artist(GSimpleAction *action, GVariant *param,
+                                   gpointer user_data) {
+    (void)action; (void)user_data;
+    const char *artist = param ? g_variant_get_string(param, NULL) : NULL;
+    if (open_artist_cb && artist && *artist) {
+        open_artist_cb(artist, open_artist_data);
+    }
+}
+
+static void on_entity_favorite_change_state(GSimpleAction *action, GVariant *value,
+                                            gpointer user_data) {
+    EntityMenuActions *m = user_data;
+    gboolean liked = g_variant_get_boolean(value);
+
+    /* Пометка может перестроить полки «Любимые» и уничтожить этот popover вместе
+     * с действием (и структурой m) — держим ссылку на действие. */
+    g_object_ref(action);
+    if (m->kind == ENTITY_ALBUM) {
+        entity_favorite_set(TRUE, m->album, m->album_artist, liked);
+    } else {
+        entity_favorite_set(FALSE, m->artist, NULL, liked);
+    }
+    g_simple_action_set_state(action, value);
+    g_object_unref(action);
+}
+
+static GtkWidget *build_entity_menu(EntityMenuActions *m) {
+    GSimpleActionGroup *group = g_simple_action_group_new();
+    const GActionEntry entries[] = {
+        { "play",         on_entity_play,         NULL, NULL, NULL, {0} },
+        { "append",       on_entity_append,       NULL, NULL, NULL, {0} },
+        { "go-to-artist", on_entity_go_to_artist, "s",  NULL, NULL, {0} },
+    };
+    g_action_map_add_action_entries(G_ACTION_MAP(group), entries,
+                                    G_N_ELEMENTS(entries), m);
+
+    gboolean liked = (m->kind == ENTITY_ALBUM)
+        ? favorites_album_is_liked(m->album, m->album_artist)
+        : favorites_artist_is_liked(m->artist);
+
+    /* Пункт-галочка: состояние «любимое» хранится в самом действии. */
+    GSimpleAction *fav = g_simple_action_new_stateful("favorite", NULL,
+                                                      g_variant_new_boolean(liked));
+    g_signal_connect(fav, "change-state",
+                     G_CALLBACK(on_entity_favorite_change_state), m);
+    g_action_map_add_action(G_ACTION_MAP(group), G_ACTION(fav));
+    g_object_unref(fav);
+
+    GMenu *menu = g_menu_new();
+
+    GMenu *playback = g_menu_new();
+    g_menu_append(playback, "Воспроизвести", "entity.play");
+    g_menu_append(playback, "Добавить в очередь", "entity.append");
+    g_menu_append_section(menu, NULL, G_MENU_MODEL(playback));
+    g_object_unref(playback);
+
+    GMenu *like = g_menu_new();
+    g_menu_append(like, "Добавить в любимые", "entity.favorite");
+    g_menu_append_section(menu, NULL, G_MENU_MODEL(like));
+    g_object_unref(like);
+
+    /* У альбома есть смысл перейти к его исполнителю; у карточки исполнителя
+     * такого пункта нет. album_artist разбиваем так же, как раздел «Исполнители»
+     * и меню трека: при нескольких исполнителях — подменю выбора, иначе целевого
+     * исполнителя по объединённому тегу не найти. */
+    if (m->kind == ENTITY_ALBUM && m->album_artist && *m->album_artist) {
+        char **names = track_split_artists(m->album_artist);
+        const char *single = NULL;
+        guint count = 0;
+        if (names) {
+            for (guint i = 0; names[i]; i++) {
+                if (!*names[i]) continue;
+                if (count == 0) single = names[i];
+                count++;
+            }
+        }
+        if (count > 0) {
+            GMenu *nav = g_menu_new();
+            if (count == 1) {
+                GMenuItem *item = g_menu_item_new("Перейти к исполнителю", NULL);
+                g_menu_item_set_action_and_target(item, "entity.go-to-artist",
+                                                  "s", single);
+                g_menu_append_item(nav, item);
+                g_object_unref(item);
+            } else {
+                GMenu *sub = g_menu_new();
+                for (guint i = 0; names[i]; i++) {
+                    if (!*names[i]) continue;
+                    GMenuItem *item = g_menu_item_new(names[i], NULL);
+                    g_menu_item_set_action_and_target(item, "entity.go-to-artist",
+                                                      "s", names[i]);
+                    g_menu_append_item(sub, item);
+                    g_object_unref(item);
+                }
+                g_menu_append_submenu(nav, "Перейти к исполнителю", G_MENU_MODEL(sub));
+                g_object_unref(sub);
+            }
+            g_menu_append_section(menu, NULL, G_MENU_MODEL(nav));
+            g_object_unref(nav);
+        }
+        if (names) g_strfreev(names);
+    }
+
+    GtkWidget *popover = gtk_popover_menu_new_from_model(G_MENU_MODEL(menu));
+    g_object_unref(menu);
+
+    gtk_widget_insert_action_group(popover, "entity", G_ACTION_GROUP(group));
+    g_object_unref(group);
+
+    g_object_set_data_full(G_OBJECT(popover), "entity-menu-actions", m,
+                           entity_menu_actions_free);
+    return popover;
+}
+
+GtkWidget *album_menu_popover_new(Player *player, GPtrArray *tracks,
+                                  const char *album, const char *album_artist) {
+    EntityMenuActions *m = g_new0(EntityMenuActions, 1);
+    m->kind = ENTITY_ALBUM;
+    m->player = player;
+    m->tracks = tracks;
+    m->album = g_strdup(album ? album : "");
+    m->album_artist = g_strdup(album_artist ? album_artist : "");
+    return build_entity_menu(m);
+}
+
+GtkWidget *artist_menu_popover_new(Player *player, GPtrArray *tracks,
+                                   const char *artist) {
+    EntityMenuActions *m = g_new0(EntityMenuActions, 1);
+    m->kind = ENTITY_ARTIST;
+    m->player = player;
+    m->tracks = tracks;
+    m->artist = g_strdup(artist ? artist : "");
+    return build_entity_menu(m);
 }
 
 static gboolean detach_popup_idle(gpointer data) {
@@ -424,9 +612,10 @@ GtkWidget *track_menu_popover_new(Track *track, TrackContext context, Player *pl
     }
 
     /* Навигация: «Открыть альбом» и «Перейти к исполнителю». На странице самого
-     * альбома открывать его же незачем. */
+     * альбома открывать его же незачем, а у синглов (треков без альбома) альбома
+     * нет — открывать нечего. */
     GMenu *nav = g_menu_new();
-    if (context != TRACK_CONTEXT_ALBUM && track->album && *track->album) {
+    if (context != TRACK_CONTEXT_ALBUM && !track_is_single(track)) {
         g_menu_append(nav, "Открыть альбом", "track.open-album");
     }
 

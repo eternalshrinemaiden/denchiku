@@ -52,12 +52,6 @@ static const char *get_item_artist(GObject *obj) { return MC_ALBUM_ITEM(obj)->ar
 static const char *get_item_cover(GObject *obj)  { return MC_ALBUM_ITEM(obj)->cover_path; }
 static guint       get_item_year(GObject *obj)   { return MC_ALBUM_ITEM(obj)->year; }
 
-/* Кнопка-«сердце» на карточке альбома: пометка любимого альбома (см. favorites). */
-static GtkWidget *make_album_heart(GObject *obj) {
-    AlbumItem *al = MC_ALBUM_ITEM(obj);
-    return favorite_album_button_new(al->album, al->artist);
-}
-
 struct _AlbumsView {
     Player *player;
     GPtrArray *tracks;
@@ -124,6 +118,8 @@ static void rebuild_store(AlbumsView *av) {
 
     for (guint i = 0; i < av->tracks->len; i++) {
         Track *t = g_ptr_array_index(av->tracks, i);
+        /* Синглы (треки без альбома) — отдельный раздел «Треки», в альбомах их нет. */
+        if (track_is_single(t)) continue;
         if (av->liked_only && !favorites_album_is_liked(t->album, t->album_artist)) {
             continue;
         }
@@ -162,6 +158,18 @@ static void on_favorites_changed(gpointer user_data) {
     if (av->liked_only) rebuild_store(av);
 }
 
+/* Контекстное меню карточки альбома (правый клик / долгое нажатие). Массив
+ * треков живёт вместе с popover — его используют действия меню. */
+static GtkWidget *make_album_menu(GObject *item, gpointer user_data) {
+    AlbumsView *av = user_data;
+    AlbumItem *al = MC_ALBUM_ITEM(item);
+    GPtrArray *tracks = ui_collect_album_tracks(av->tracks, al->album, al->artist);
+    GtkWidget *popover = album_menu_popover_new(av->player, tracks, al->album, al->artist);
+    g_object_set_data_full(G_OBJECT(popover), "menu-tracks", tracks,
+                           (GDestroyNotify)g_ptr_array_unref);
+    return popover;
+}
+
 AlbumsView *albums_view_new(Player *player, AdwOverlaySplitView *split_view, gboolean liked_only) {
     AlbumsView *av = g_new0(AlbumsView, 1);
     av->player = player;
@@ -177,7 +185,7 @@ AlbumsView *albums_view_new(Player *player, AdwOverlaySplitView *split_view, gbo
         .get_subtitle      = get_item_artist,
         .get_cover_path    = get_item_cover,
         .get_year          = get_item_year,
-        .make_heart        = make_album_heart
+        .make_menu         = make_album_menu
     };
 
     av->browser = media_browser_new(av->store, av->controls, &cfg, on_album_activated, av);

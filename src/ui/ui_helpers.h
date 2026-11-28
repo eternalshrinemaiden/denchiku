@@ -46,11 +46,6 @@ GtkWidget *ui_create_play_shuffle_group(GtkWidget **out_play_btn,
 GtkWidget *ui_create_cover_widget(const char *cover_path, int size);
 /* То же, но с обрезкой по кругу (обложки исполнителей). */
 GtkWidget *ui_create_round_cover_widget(const char *cover_path, int size);
-/* Обложка с оверлеем для карточек альбомов/исполнителей: при наведении обложка
- * затемняется и проявляется кнопка heart (переданная вызывающим). round — круглая
- * обрезка. Если heart == NULL, возвращается обычная обложка без оверлея. */
-GtkWidget *ui_create_cover_with_heart(const char *cover_path, int size,
-                                      gboolean round, GtkWidget *heart);
 /* Вешает на произвольный контейнер с обложкой стиль круглой обрезки. */
 void       ui_make_cover_round(GtkWidget *widget);
 
@@ -76,6 +71,13 @@ gboolean   ui_cover_dominant_color(const char *cover_path, GdkRGBA *out);
 void       ui_pin_tracks_reference(GtkWidget *widget, GPtrArray *tracks);
 
 gint       ui_compare_tracks_by_number(gconstpointer a, gconstpointer b);
+
+/* Треки одного альбома (совпадение album и album_artist) в порядке номеров.
+ * Возвращает новый GPtrArray заимствованных Track* — владеет только массивом.
+ * Общая точка для страницы альбома и меню карточки, чтобы набор треков не
+ * расходился. */
+GPtrArray *ui_collect_album_tracks(GPtrArray *all_tracks, const char *album,
+                                   const char *album_artist);
 
 /* Размер обложки-миниатюры слева от названия трека в строке списка. */
 #define UI_ROW_COVER_SIZE 32

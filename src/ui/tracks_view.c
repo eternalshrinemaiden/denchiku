@@ -7,7 +7,9 @@
 
 struct _TracksView {
     Player *player;
-    GPtrArray *tracks;
+    GPtrArray *tracks;   /* полная медиатека: нужна для страниц альбома/исполнителя */
+    GPtrArray *display;  /* что показывает список (в режиме «Синглы» — подмножество) */
+    gboolean singles_only;
     AdwNavigationView *nav;
     AdwNavigationPage *root;
     TrackList *list;
@@ -48,9 +50,11 @@ static void on_track_activated(TrackList *tl, guint position, gpointer user_data
     track_list_play_position(tl, position);
 }
 
-TracksView *tracks_view_new(Player *player, AdwOverlaySplitView *split_view) {
+TracksView *tracks_view_new(Player *player, AdwOverlaySplitView *split_view,
+                            gboolean singles_only) {
     TracksView *tv = g_new0(TracksView, 1);
     tv->player = player;
+    tv->singles_only = singles_only;
     tv->controls = view_controls_new(TRUE, on_controls_changed, tv);
     TrackListConfig cfg = {
         .context = TRACK_CONTEXT_TRACKS,
@@ -73,7 +77,8 @@ TracksView *tracks_view_new(Player *player, AdwOverlaySplitView *split_view) {
     adw_toolbar_view_add_top_bar(toolbar_view, hb);
     adw_toolbar_view_set_content(toolbar_view, track_list_get_widget(tv->list));
 
-    AdwNavigationPage *root = adw_navigation_page_new(GTK_WIDGET(toolbar_view), "Треки");
+    AdwNavigationPage *root = adw_navigation_page_new(GTK_WIDGET(toolbar_view),
+                                                      singles_only ? "Синглы" : "Треки");
     /* Список треков участвует в подсветке играющего трека. */
     g_object_set_data(G_OBJECT(root), "playing-tracklist", tv->list);
     tv->root = root;
@@ -90,10 +95,25 @@ void tracks_view_set_tracks(TracksView *tv, GPtrArray *tracks) {
     if (tv->tracks) g_ptr_array_unref(tv->tracks);
     tv->tracks = tracks ? g_ptr_array_ref(tracks) : NULL;
 
-    track_list_set_tracks(tv->list, tracks);
+    /* Что показываем: в разделе «Синглы» — только треки без альбома. Полная
+     * медиатека (tv->tracks) при этом сохраняется для страниц альбома/исполнителя. */
+    if (tv->display) g_ptr_array_unref(tv->display);
+    if (!tracks) {
+        tv->display = NULL;
+    } else if (!tv->singles_only) {
+        tv->display = g_ptr_array_ref(tracks);
+    } else {
+        tv->display = g_ptr_array_new();
+        for (guint i = 0; i < tracks->len; i++) {
+            Track *t = g_ptr_array_index(tracks, i);
+            if (track_is_single(t)) g_ptr_array_add(tv->display, t);
+        }
+    }
+
+    track_list_set_tracks(tv->list, tv->display);
     Track *cur = player_get_current_track(tv->player);
     track_list_set_playing_uri(tv->list, cur ? cur->uri : NULL);
-    gtk_widget_set_sensitive(tv->play_btn, tracks && tracks->len > 0);
+    gtk_widget_set_sensitive(tv->play_btn, tv->display && tv->display->len > 0);
 }
 
 /* Страница альбома кладётся в стек этого раздела: раздел «Треки» не
@@ -134,6 +154,7 @@ void tracks_view_refresh_playing(TracksView *tv, const char *playing_uri) {
 
 void tracks_view_free(TracksView *tv) {
     if (tv->tracks) g_ptr_array_unref(tv->tracks);
+    if (tv->display) g_ptr_array_unref(tv->display);
     if (tv->controls) view_controls_free(tv->controls);
     g_free(tv);
 }

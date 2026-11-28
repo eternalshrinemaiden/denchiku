@@ -662,11 +662,13 @@ GtkWidget *main_window_new(AdwApplication *app, Player *player) {
                         ui_create_sidebar_section_header("Другое", NULL));
     gtk_list_box_append(ws->sidebar_list, ui_create_sidebar_row("genres", "Жанры", "tag-symbolic"));
 
-    /* Раздел «Треки»: «Все треки» и «Любимые треки» (строку «Любимых» вставляет
-     * раздел плейлистов прямо под этим подзаголовком). */
+    /* Раздел «Треки»: «Все треки», «Синглы» и «Любимые треки» (строку «Любимых»
+     * вставляет раздел плейлистов прямо под подзаголовком «Треки», выше
+     * «Плейлистов»). */
     gtk_list_box_append(ws->sidebar_list,
                         ui_create_sidebar_section_header("Треки", NULL));
     gtk_list_box_append(ws->sidebar_list, ui_create_sidebar_row("tracks", "Все треки", "folder-music-symbolic"));
+    gtk_list_box_append(ws->sidebar_list, ui_create_sidebar_row("singles", "Синглы", "audio-x-generic-symbolic"));
 
     /* Раздел «Плейлисты» с кнопкой создания справа. Роль строки-подзаголовка
      * отмечена в данных, чтобы раздел плейлистов знал, куда вставлять строки. */

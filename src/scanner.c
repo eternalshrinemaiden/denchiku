@@ -41,55 +41,50 @@ static gboolean stat_file(const char *path, gint64 *mtime, guint64 *size) {
     return TRUE;
 }
 
-/* Извлечение встроенной обложки из GstTagList и сохранение в кэш по имени альбома */
-static char *extract_and_cache_cover(const GstTagList *tags, const char *album_artist, const char *album) {
+/* Извлечение встроенной обложки из GstTagList и сохранение в кэш. Файл обложки
+ * именуется хешем содержимого картинки: обложка принадлежит треку (а не альбому),
+ * поэтому разные треки одного альбома могут иметь разные обложки. Одинаковые
+ * изображения при этом делят один файл. */
+static char *extract_and_cache_cover(const GstTagList *tags) {
     if (!tags) return NULL;
-
-    char *key = g_strdup_printf("%s - %s", album_artist ? album_artist : "", album ? album : "");
-    char *hash = g_compute_checksum_for_string(G_CHECKSUM_SHA256, key, -1);
-    g_free(key);
-
-    char *dir = g_build_filename(g_get_user_cache_dir(), "denchiku", "covers", NULL);
-    g_mkdir_with_parents(dir, 0755);
-
-    char *filepath = g_strdup_printf("%s/%s.img", dir, hash);
-    g_free(dir);
-    g_free(hash);
-
-    /* Если обложка для этого альбома уже извлечена — сразу возвращаем путь */
-    if (g_file_test(filepath, G_FILE_TEST_EXISTS)) {
-        return filepath;
-    }
 
     GstSample *sample = NULL;
     if (!gst_tag_list_get_sample(tags, GST_TAG_IMAGE, &sample)) {
         gst_tag_list_get_sample(tags, GST_TAG_PREVIEW_IMAGE, &sample);
     }
+    if (!sample) return NULL;
 
-    if (sample) {
-        GstBuffer *buf = gst_sample_get_buffer(sample);
-        GstMapInfo map;
-        if (buf && gst_buffer_map(buf, &map, GST_MAP_READ)) {
-            g_file_set_contents(filepath, (const char *)map.data, map.size, NULL);
-            gst_buffer_unmap(buf, &map);
-            gst_sample_unref(sample);
-            return filepath;
-        }
+    GstBuffer *buf = gst_sample_get_buffer(sample);
+    GstMapInfo map;
+    if (!buf || !gst_buffer_map(buf, &map, GST_MAP_READ)) {
         gst_sample_unref(sample);
+        return NULL;
     }
 
-    g_free(filepath);
-    return NULL;
+    char *hash = g_compute_checksum_for_data(G_CHECKSUM_SHA256, map.data, map.size);
+    char *dir = g_build_filename(g_get_user_cache_dir(), "denchiku", "covers", NULL);
+    g_mkdir_with_parents(dir, 0755);
+    char *filepath = g_strdup_printf("%s/%s.img", dir, hash);
+    g_free(dir);
+    g_free(hash);
+
+    /* Если такая же картинка уже извлечена — переиспользуем файл. */
+    if (!g_file_test(filepath, G_FILE_TEST_EXISTS)) {
+        g_file_set_contents(filepath, (const char *)map.data, map.size, NULL);
+    }
+
+    gst_buffer_unmap(buf, &map);
+    gst_sample_unref(sample);
+    return filepath;
 }
 
-/* Обложки разных треков одного альбома дают один и тот же путь, поэтому запись
- * одного и того же файла из нескольких потоков нужно сериализовать. */
+/* Одинаковые картинки дают один и тот же путь, поэтому запись одного и того же
+ * файла из нескольких потоков нужно сериализовать. */
 static GMutex g_cover_mutex;
 
-static char *extract_and_cache_cover_locked(const GstTagList *tags,
-                                            const char *album_artist, const char *album) {
+static char *extract_and_cache_cover_locked(const GstTagList *tags) {
     g_mutex_lock(&g_cover_mutex);
-    char *result = extract_and_cache_cover(tags, album_artist, album);
+    char *result = extract_and_cache_cover(tags);
     g_mutex_unlock(&g_cover_mutex);
     return result;
 }
@@ -251,7 +246,7 @@ Track *scanner_discover_file(GstDiscoverer *discoverer, const char *filepath) {
             artist = g_strdup("Неизвестный исполнитель");
 
         if (!tags || !gst_tag_list_get_string(tags, GST_TAG_ALBUM, &album))
-            album = g_strdup("Неизвестный альбом");
+            album = g_strdup(TRACK_UNKNOWN_ALBUM);
 
         if (!tags || !gst_tag_list_get_string(tags, GST_TAG_ALBUM_ARTIST, &album_artist))
             album_artist = g_strdup(artist);
@@ -265,7 +260,7 @@ Track *scanner_discover_file(GstDiscoverer *discoverer, const char *filepath) {
         }
 
         guint year = extract_year(tags);
-        char *cover_path = extract_and_cache_cover_locked(tags, album_artist, album);
+        char *cover_path = extract_and_cache_cover_locked(tags);
 
         /* Длительность из discoverer приходит в наносекундах; в модели храним
          * секунды — этого достаточно для показа и сортировки. */
