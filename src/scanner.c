@@ -1,5 +1,6 @@
 #include "scanner.h"
 #include "cache.h"
+#include "settings.h"
 #include "track.h"
 #include <gst/gst.h>
 #include <gst/pbutils/pbutils.h>
@@ -198,24 +199,44 @@ static guchar *read_flac_vorbis_comment(const char *filepath, gsize *out_len) {
     return result;
 }
 
-static guint extract_year(const GstTagList *tags) {
-    if (!tags) return 0;
+/* Собирает ISO-дату «ГГГГ», «ГГГГ-ММ» или «ГГГГ-ММ-ДД» из доступных полей. */
+static char *build_iso_date(guint y, guint m, guint d) {
+    if (y == 0) return NULL;
+    if (m >= 1 && m <= 12) {
+        if (d >= 1 && d <= 31)
+            return g_strdup_printf("%04u-%02u-%02u", y, m, d);
+        return g_strdup_printf("%04u-%02u", y, m);
+    }
+    return g_strdup_printf("%04u", y);
+}
+
+/* Дата релиза: тег может содержать только год, год и месяц или полную дату —
+ * поэтому возвращаем ISO-строку целиком (владеет вызывающий), а не отдельный
+ * год. NULL, если дата отсутствует. */
+static char *extract_date(const GstTagList *tags) {
+    if (!tags) return NULL;
 
     GstDateTime *dt = NULL;
     if (gst_tag_list_get_date_time(tags, GST_TAG_DATE_TIME, &dt) && dt) {
         guint y = gst_date_time_has_year(dt) ? (guint)gst_date_time_get_year(dt) : 0;
+        guint m = gst_date_time_has_month(dt) ? (guint)gst_date_time_get_month(dt) : 0;
+        guint d = gst_date_time_has_day(dt) ? (guint)gst_date_time_get_day(dt) : 0;
         gst_date_time_unref(dt);
-        if (y > 0) return y;
+        char *iso = build_iso_date(y, m, d);
+        if (iso) return iso;
     }
 
     GDate *date = NULL;
     if (gst_tag_list_get_date(tags, GST_TAG_DATE, &date) && date) {
-        guint y = g_date_valid(date) ? (guint)g_date_get_year(date) : 0;
+        gboolean valid = g_date_valid(date);
+        guint y = valid ? (guint)g_date_get_year(date) : 0;
+        guint m = valid ? (guint)g_date_get_month(date) : 0;
+        guint d = valid ? (guint)g_date_get_day(date) : 0;
         g_date_free(date);
-        return y;
+        return build_iso_date(y, m, d);
     }
 
-    return 0;
+    return NULL;
 }
 
 /* Разбирает один файл и возвращает трек (или NULL). Вызывается из нескольких
@@ -259,7 +280,7 @@ Track *scanner_discover_file(GstDiscoverer *discoverer, const char *filepath) {
             gst_tag_list_get_uint(tags, GST_TAG_ALBUM_VOLUME_NUMBER, &disc_number);
         }
 
-        guint year = extract_year(tags);
+        char *date = extract_date(tags);
         char *cover_path = extract_and_cache_cover_locked(tags);
 
         /* Длительность из discoverer приходит в наносекундах; в модели храним
@@ -270,7 +291,7 @@ Track *scanner_discover_file(GstDiscoverer *discoverer, const char *filepath) {
 
         result = track_new(uri, title, artist, album, album_artist,
                            genre, track_number, disc_number, NULL,
-                           year, cover_path, duration);
+                           date, cover_path, duration);
 
         /* Паспорт файла — для инкрементального сравнения при следующем скане. */
         gint64 mtime = 0;
@@ -285,6 +306,7 @@ Track *scanner_discover_file(GstDiscoverer *discoverer, const char *filepath) {
         g_free(album);
         g_free(album_artist);
         g_free(genre);
+        g_free(date);
         g_free(cover_path);
     }
 
@@ -325,8 +347,10 @@ static void refine_disc_metadata(Track *t, const char *filepath) {
  * сохраняется — файлы сначала собираются списком, а треки раскладываются по
  * своим индексам. */
 
-/* Собирает пути аудиофайлов рекурсивным обходом (быстро, без GStreamer). */
-static void collect_audio_files(const char *dir_path, GPtrArray *files) {
+/* Собирает пути аудиофайлов рекурсивным обходом (быстро, без GStreamer).
+ * seen — множество уже собранных путей: папки могут вкладываться друг в друга,
+ * и один файл не должен попасть в список дважды. */
+static void collect_audio_files(const char *dir_path, GPtrArray *files, GHashTable *seen) {
     GDir *dir = g_dir_open(dir_path, 0, NULL);
     if (!dir) return;
 
@@ -336,10 +360,13 @@ static void collect_audio_files(const char *dir_path, GPtrArray *files) {
         char *full_path = g_build_filename(dir_path, name, NULL);
 
         if (g_file_test(full_path, G_FILE_TEST_IS_DIR)) {
-            collect_audio_files(full_path, files);
+            collect_audio_files(full_path, files, seen);
             g_free(full_path);
         } else if (scanner_is_audio_file(name)) {
-            g_ptr_array_add(files, full_path); /* владение переходит массиву */
+            if (g_hash_table_add(seen, g_strdup(full_path)))
+                g_ptr_array_add(files, full_path); /* владение переходит массиву */
+            else
+                g_free(full_path);
         } else {
             g_free(full_path);
         }
@@ -378,11 +405,15 @@ static void scan_thread_func(GTask *task, gpointer source_object, gpointer task_
     (void)task_data;
     (void)cancellable;
 
-    const char *music_dir = g_get_user_special_dir(G_USER_DIRECTORY_MUSIC);
-    if (!music_dir) music_dir = g_get_home_dir();
-
     GPtrArray *files = g_ptr_array_new_with_free_func(g_free);
-    collect_audio_files(music_dir, files);
+    /* Обходим все настроенные папки медиатеки. Список берём снимком: пользователь
+     * может менять его в настройках во время сканирования. */
+    char **folders = settings_music_folders_snapshot();
+    GHashTable *seen_paths = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    for (guint i = 0; folders[i] != NULL; i++)
+        collect_audio_files(folders[i], files, seen_paths);
+    g_hash_table_destroy(seen_paths);
+    g_strfreev(folders);
 
     Track **results = g_new0(Track *, files->len);
     gboolean *discover = g_new0(gboolean, files->len);

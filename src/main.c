@@ -1,10 +1,8 @@
 #include "cache.h"
 #include "player.h"
-#include "scanner.h"
 #include "settings.h"
 #include "stats.h"
 #include "ui/window.h"
-#include "watcher.h"
 #include <adwaita.h>
 #include <gst/gst.h>
 
@@ -17,36 +15,7 @@
 typedef struct {
     Player *player;
     GtkWidget *window;
-    Watcher *watcher;
 } AppContext;
-
-/* Батч обновлений от watcher'а: снимок медиатеки приходит целиком, окно само
- * решает, нужно ли перестраивать виды. */
-static void on_watcher_changed(GPtrArray *tracks, gpointer user_data) {
-    main_window_set_tracks(GTK_WIDGET(user_data), tracks);
-}
-
-static void on_initial_scan_done(GObject *source, GAsyncResult *res, gpointer user_data) {
-    (void)source;
-    AppContext *ctx = user_data;
-    GPtrArray *fresh_tracks = scanner_scan_finish(res, NULL);
-
-    if (fresh_tracks) {
-        main_window_set_tracks(ctx->window, fresh_tracks);
-        g_ptr_array_unref(fresh_tracks);
-    }
-    main_window_set_scanning(ctx->window, FALSE);
-
-    /* Живое слежение включаем после первичного скана: кэш уже заполнен, а
-     * файловые события начнут приходить в фоне. */
-    if (!ctx->watcher) {
-        ctx->watcher = watcher_new();
-        watcher_set_changed_cb(ctx->watcher, on_watcher_changed, ctx->window);
-        const char *music_dir = g_get_user_special_dir(G_USER_DIRECTORY_MUSIC);
-        if (!music_dir) music_dir = g_get_home_dir();
-        watcher_start(ctx->watcher, music_dir);
-    }
-}
 
 static void on_quit_action(GSimpleAction *action, GVariant *param, gpointer user_data) {
     (void)action;
@@ -110,8 +79,8 @@ static void on_activate(AdwApplication *app, gpointer user_data) {
         g_ptr_array_unref(cached);
     }
 
-    main_window_set_scanning(ctx->window, TRUE);
-    scanner_scan_async(NULL, on_initial_scan_done, ctx);
+    /* Первичный скан; после него окно само включает слежение за папками. */
+    main_window_start_scan(ctx->window, TRUE);
 }
 
 #ifdef G_OS_WIN32
@@ -194,7 +163,6 @@ int main(int argc, char **argv) {
 
     int status = g_application_run(G_APPLICATION(app), argc, argv);
 
-    if (ctx.watcher) watcher_free(ctx.watcher);
     cache_flush();
     g_object_unref(app);
     player_free(ctx.player);

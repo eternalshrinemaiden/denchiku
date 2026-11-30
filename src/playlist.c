@@ -1,4 +1,5 @@
 #include "playlist.h"
+#include "settings.h"
 #include <gio/gio.h>
 #include <glib/gstdio.h>
 
@@ -120,8 +121,11 @@ GPtrArray *playlist_scan_all(void) {
     scan_dir(out, seen, data_dir, FALSE, fav_path);
     g_free(data_dir);
 
-    const char *music = g_get_user_special_dir(G_USER_DIRECTORY_MUSIC);
-    if (music) scan_dir(out, seen, music, TRUE, fav_path);
+    /* Плейлисты могут лежать в любой из папок медиатеки (включая сторонние). */
+    char **folders = settings_music_folders_snapshot();
+    for (guint i = 0; folders[i] != NULL; i++)
+        scan_dir(out, seen, folders[i], TRUE, fav_path);
+    g_strfreev(folders);
 
     g_free(fav_path);
     g_hash_table_destroy(seen);
@@ -221,7 +225,7 @@ static Track *track_from_uri(const char *uri) {
     char *fs = g_filename_from_uri(uri, NULL, NULL);
     char *base = fs ? g_path_get_basename(fs) : g_strdup(uri);
     Track *t = track_new(uri, base, "Неизвестный исполнитель", TRACK_UNKNOWN_ALBUM,
-                         NULL, "Без жанра", 0, 0, NULL, 0, NULL, 0);
+                         NULL, "Без жанра", 0, 0, NULL, NULL, NULL, 0);
     g_free(base);
     g_free(fs);
     return t;

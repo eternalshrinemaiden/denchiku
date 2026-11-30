@@ -6,7 +6,7 @@ typedef struct _MediaBrowser MediaBrowser;
 
 /* Коллбэки для извлечения данных из произвольного GObject-элемента модели */
 typedef const char *(*MediaItemTextFn)(GObject *item);
-typedef guint       (*MediaItemYearFn)(GObject *item);
+typedef const char *(*MediaItemDateFn)(GObject *item);
 typedef void        (*MediaItemActivatedFn)(GObject *item, gpointer user_data);
 /* Строит контекстное меню (popover) для элемента карточки. user_data — тот же,
  * что передан в media_browser_new. Меню пересоздаётся при каждом открытии:
@@ -16,12 +16,12 @@ typedef GtkWidget  *(*MediaItemMenuFn)(GObject *item, gpointer user_data);
 typedef struct {
     const char *title_col_name;
     const char *subtitle_col_name;
-    const char *year_col_name;      /* NULL, если колонка года не нужна */
+    const char *date_col_name;      /* NULL, если колонка года не нужна */
 
     MediaItemTextFn get_title;
     MediaItemTextFn get_subtitle;   /* Может быть NULL (например, для жанров) */
     MediaItemTextFn get_cover_path;
-    MediaItemYearFn get_year;       /* Может быть NULL */
+    MediaItemDateFn get_date;       /* ISO-дата релиза; может быть NULL */
 
     /* Контекстное меню карточки (правый клик / долгое нажатие).
      * NULL — карточки без контекстного меню. */

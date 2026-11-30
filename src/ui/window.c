@@ -15,6 +15,7 @@
 #include "track_menu.h"
 #include "ui_helpers.h"
 #include "view_controls.h"
+#include "watcher.h"
 
 typedef struct {
     LibraryView *library_view;
@@ -36,6 +37,11 @@ typedef struct {
 
     Player *player;
     AppState *state;
+    Watcher *watcher;
+
+    gboolean scan_running;     /* текущий скан ещё выполняется */
+    gboolean scan_again;       /* во время скана поступил запрос на повтор */
+    gboolean watch_after_scan; /* запустить слежение после первого скана */
 
     GPtrArray *current_tracks;
     guint queue_version;      /* последняя увиденная версия состава очереди */
@@ -48,6 +54,7 @@ static void window_state_free(WindowState *ws) {
     queue_view_free(ws->queue_view);
     player_bar_free(ws->player_bar);
     player_bar_free(ws->full_player);
+    if (ws->watcher) watcher_free(ws->watcher);
     if (ws->current_tracks) g_ptr_array_unref(ws->current_tracks);
     g_free(ws->last_playing_uri);
     state_free(ws->state);
@@ -58,7 +65,8 @@ static gboolean track_equals(const Track *a, const Track *b) {
     return a->track_number == b->track_number &&
            a->disc_number == b->disc_number &&
            g_strcmp0(a->disc_subtitle, b->disc_subtitle) == 0 &&
-           a->year == b->year &&
+           a->duration == b->duration &&
+           g_strcmp0(a->date, b->date) == 0 &&
            g_strcmp0(a->uri, b->uri) == 0 &&
            g_strcmp0(a->title, b->title) == 0 &&
            g_strcmp0(a->artist, b->artist) == 0 &&
@@ -128,6 +136,11 @@ void main_window_set_tracks(GtkWidget *window, GPtrArray *tracks) {
     if (tracks_equal(ws->current_tracks, tracks)) return;
     if (ws->current_tracks) g_ptr_array_unref(ws->current_tracks);
     ws->current_tracks = tracks ? g_ptr_array_ref(tracks) : NULL;
+    /* Медиатека сменилась: индекс «альбом→треки», кэш страниц альбомов и кэш
+     * доминирующего цвета теперь указывают на устаревшие данные — сбрасываем. */
+    ui_album_index_invalidate();
+    album_detail_page_cache_clear();
+    ui_dominant_color_cache_clear();
     library_view_set_tracks(ws->library_view, tracks);
     playlists_view_set_tracks(ws->playlists_view, tracks);
 }
@@ -139,6 +152,23 @@ void main_window_set_scanning(GtkWidget *window, gboolean scanning) {
     if (ws->refresh_action) {
         g_simple_action_set_enabled(ws->refresh_action, !scanning);
     }
+}
+
+/* watcher отдаёт снимок медиатеки в главном потоке — пробрасываем его в виды. */
+static void on_watcher_changed(GPtrArray *tracks, gpointer user_data) {
+    WindowState *ws = user_data;
+    main_window_set_tracks(ws->window, tracks);
+}
+
+/* Создаёт watcher (если ещё нет) и приводит набор его корней к текущим папкам
+ * медиатеки. Watcher не пересоздаётся, поэтому смена папок не блокирует
+ * главный поток ожиданием фоновых задач. */
+static void window_sync_watcher(WindowState *ws) {
+    if (!ws->watcher) {
+        ws->watcher = watcher_new();
+        watcher_set_changed_cb(ws->watcher, on_watcher_changed, ws);
+    }
+    watcher_set_roots(ws->watcher, settings_music_folders());
 }
 
 /* ===== сведения о треке и внешний редактор тегов ===== */
@@ -176,15 +206,57 @@ static void on_album_edit_tags(GPtrArray *tracks, gpointer user_data) {
     if (err) g_error_free(err);
 }
 
-static void on_manual_scan_done(GObject *source, GAsyncResult *res, gpointer user_data) {
+/* Завершение скана. Сканы не пересекаются (см. window_request_scan): если во
+ * время скана список папок изменился, результат текущего (уже устаревший по
+ * составу папок) в виды не выводим, а сразу запускаем следующий. */
+static void on_scan_done(GObject *source, GAsyncResult *res, gpointer user_data) {
     (void)source;
     GtkWidget *win = GTK_WIDGET(user_data);
+    WindowState *ws = g_object_get_data(G_OBJECT(win), "window-state");
     GPtrArray *tracks = scanner_scan_finish(res, NULL);
+    if (!ws) {
+        if (tracks) g_ptr_array_unref(tracks);
+        return;
+    }
+
+    if (ws->scan_again) {
+        ws->scan_again = FALSE;
+        if (tracks) g_ptr_array_unref(tracks);
+        scanner_scan_async(NULL, on_scan_done, win); /* спиннер не гасим */
+        return;
+    }
+
     if (tracks) {
         main_window_set_tracks(win, tracks);
         g_ptr_array_unref(tracks);
     }
+    ws->scan_running = FALSE;
     main_window_set_scanning(win, FALSE);
+
+    if (ws->watch_after_scan) {
+        ws->watch_after_scan = FALSE;
+        window_sync_watcher(ws);
+    }
+}
+
+/* Запускает скан, если он не идёт; иначе просит повторить после текущего. Так
+ * исключается одновременная работа двух сканов над общим кэшем. */
+static void window_request_scan(WindowState *ws) {
+    if (ws->scan_running) {
+        ws->scan_again = TRUE;
+        return;
+    }
+    ws->scan_running = TRUE;
+    main_window_set_scanning(ws->window, TRUE);
+    scanner_scan_async(NULL, on_scan_done, ws->window);
+}
+
+/* Первичный скан: после него (при watch_after) включаем слежение за папками. */
+void main_window_start_scan(GtkWidget *window, gboolean watch_after) {
+    WindowState *ws = g_object_get_data(G_OBJECT(window), "window-state");
+    if (!ws) return;
+    if (watch_after) ws->watch_after_scan = TRUE;
+    window_request_scan(ws);
 }
 
 static void on_refresh_action(GSimpleAction *action, GVariant *param, gpointer user_data) {
@@ -192,10 +264,10 @@ static void on_refresh_action(GSimpleAction *action, GVariant *param, gpointer u
     (void)param;
     GtkWidget *win = GTK_WIDGET(user_data);
     WindowState *ws = g_object_get_data(G_OBJECT(win), "window-state");
+    if (!ws) return;
     /* Заодно перечитываем плейлисты: пользователь мог добавить файлы в папку. */
-    if (ws && ws->playlists_view) playlists_view_reload(ws->playlists_view, NULL);
-    main_window_set_scanning(win, TRUE);
-    scanner_scan_async(NULL, on_manual_scan_done, win);
+    if (ws->playlists_view) playlists_view_reload(ws->playlists_view, NULL);
+    window_request_scan(ws);
 }
 
 static void on_shortcuts_action(GSimpleAction *action, GVariant *param, gpointer user_data) {
@@ -252,9 +324,21 @@ static void on_shortcuts_action(GSimpleAction *action, GVariant *param, gpointer
 
 static void on_settings_changed(SettingsCategory category, gpointer user_data) {
     WindowState *ws = user_data;
+    /* Изменение списка папок требует полного пересмотра медиатеки: переводим
+     * слежение на новый набор папок, перечитываем плейлисты (их поиск тоже
+     * идёт по папкам медиатеки) и запускаем пересканирование. */
+    if (category == SETTINGS_CATEGORY_FOLDERS) {
+        window_sync_watcher(ws);
+        if (ws->playlists_view) playlists_view_reload(ws->playlists_view, NULL);
+        window_request_scan(ws);
+        return;
+    }
     /* Настройки tag-splitting влияют только на группировку, поэтому заново
      * наполняем лишь изменившийся вид. */
     if (!ws->current_tracks) return;
+    /* Страницы альбомов держат ссылки на исполнителей и жанровые чипы, которые
+     * зависят от разбиения, — кэш страниц после смены настроек сбрасываем. */
+    album_detail_page_cache_clear();
     if (category == SETTINGS_CATEGORY_ARTISTS)
         library_view_regroup_artists(ws->library_view, ws->current_tracks);
     else

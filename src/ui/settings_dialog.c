@@ -326,6 +326,137 @@ static void build_tag_editor_section(AdwPreferencesPage *page, GtkWindow *parent
                            tag_editor_section_free);
 }
 
+/* ===== папки медиатеки ===== */
+
+typedef struct {
+    AdwPreferencesGroup *group;
+    GPtrArray *rows;      /* GtkWidget* управляемых строк (заимствованы у группы) */
+    GtkWindow *parent;
+    SettingsChangedCallback on_changed;
+    gpointer user_data;
+} FolderSection;
+
+typedef struct {
+    FolderSection *section;
+    char *path;
+} RemoveFolderCtx;
+
+static void folder_section_free(gpointer data) {
+    FolderSection *fs = data;
+    g_ptr_array_free(fs->rows, TRUE);
+    g_free(fs);
+}
+
+static void free_remove_folder_ctx(gpointer data, GClosure *closure) {
+    (void)closure;
+    RemoveFolderCtx *ctx = data;
+    g_free(ctx->path);
+    g_free(ctx);
+}
+
+static void folder_list_refresh(FolderSection *fs);
+
+static void on_remove_folder(GtkButton *btn, gpointer data) {
+    /* Держим кнопку живой: refresh ниже удалит её вместе со строкой. */
+    g_object_ref(btn);
+
+    RemoveFolderCtx *ctx = data;
+    SettingsChangedCallback on_changed = ctx->section->on_changed;
+    gpointer user_data = ctx->section->user_data;
+    settings_remove_music_folder(ctx->path);
+    folder_list_refresh(ctx->section);
+    apply_change(SETTINGS_CATEGORY_FOLDERS, on_changed, user_data);
+
+    g_object_unref(btn);
+}
+
+static void on_add_folder_finish(GObject *source, GAsyncResult *res, gpointer data) {
+    FolderSection *fs = data;
+    GError *err = NULL;
+    GFile *file = gtk_file_dialog_select_folder_finish(GTK_FILE_DIALOG(source), res, &err);
+    if (file) {
+        char *path = g_file_get_path(file);
+        if (path) {
+            settings_add_music_folder(path);
+            folder_list_refresh(fs);
+            apply_change(SETTINGS_CATEGORY_FOLDERS, fs->on_changed, fs->user_data);
+        }
+        g_free(path);
+        g_object_unref(file);
+    }
+    if (err) g_error_free(err);
+}
+
+static void on_add_folder(GtkButton *btn, gpointer data) {
+    (void)btn;
+    FolderSection *fs = data;
+    GtkFileDialog *fd = gtk_file_dialog_new();
+    gtk_file_dialog_set_title(fd, "Выбор папки с музыкой");
+    gtk_file_dialog_select_folder(fd, fs->parent, NULL, on_add_folder_finish, fs);
+    g_object_unref(fd);
+}
+
+/* Перестраивает строки списка папок и заново добавляет в конец кнопку выбора. */
+static void folder_list_refresh(FolderSection *fs) {
+    for (guint i = 0; i < fs->rows->len; i++)
+        adw_preferences_group_remove(fs->group, g_ptr_array_index(fs->rows, i));
+    g_ptr_array_set_size(fs->rows, 0);
+
+    GPtrArray *folders = settings_music_folders();
+    for (guint i = 0; i < folders->len; i++) {
+        const char *path = g_ptr_array_index(folders, i);
+
+        /* Заголовок разбирается как разметка, поэтому экранируем спецсимволы
+         * («&» в пути иначе сломает парсинг markup). */
+        char *title = g_markup_escape_text(path, -1);
+        AdwActionRow *row = ADW_ACTION_ROW(adw_action_row_new());
+        adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), title);
+        g_free(title);
+
+        GtkWidget *remove = gtk_button_new_from_icon_name("user-trash-symbolic");
+        gtk_widget_add_css_class(remove, "flat");
+        gtk_widget_set_tooltip_text(remove, "Убрать папку");
+        RemoveFolderCtx *ctx = g_new0(RemoveFolderCtx, 1);
+        ctx->section = fs;
+        ctx->path = g_strdup(path);
+        g_signal_connect_data(remove, "clicked", G_CALLBACK(on_remove_folder),
+                              ctx, free_remove_folder_ctx, 0);
+        adw_action_row_add_suffix(row, remove);
+
+        adw_preferences_group_add(fs->group, GTK_WIDGET(row));
+        g_ptr_array_add(fs->rows, GTK_WIDGET(row));
+    }
+
+    AdwButtonRow *add = ADW_BUTTON_ROW(adw_button_row_new());
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(add), "Добавить папку…");
+    adw_button_row_set_start_icon_name(add, "folder-open-symbolic");
+    g_signal_connect(add, "activated", G_CALLBACK(on_add_folder), fs);
+    adw_preferences_group_add(fs->group, GTK_WIDGET(add));
+    g_ptr_array_add(fs->rows, GTK_WIDGET(add));
+}
+
+/* Секция «Папки медиатеки»: список сканируемых папок и добавление сторонних. */
+static void build_folders_section(AdwPreferencesPage *page, GtkWindow *parent,
+                                  SettingsChangedCallback on_changed, gpointer user_data) {
+    FolderSection *fs = g_new0(FolderSection, 1);
+    fs->parent = parent;
+    fs->rows = g_ptr_array_new();
+    fs->on_changed = on_changed;
+    fs->user_data = user_data;
+
+    fs->group = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
+    adw_preferences_group_set_title(fs->group, "Папки медиатеки");
+    adw_preferences_group_set_description(fs->group,
+        "Папки, в которых Denchiku ищет музыку. По умолчанию — системная "
+        "папка «Музыка»; можно добавить свои.");
+    adw_preferences_page_add(page, fs->group);
+
+    folder_list_refresh(fs);
+
+    g_object_set_data_full(G_OBJECT(page), "folders-section", fs,
+                           folder_section_free);
+}
+
 static void settings_dialog_build(GtkWindow *parent,
                                   SettingsChangedCallback on_changed,
                                   gpointer user_data) {
@@ -362,6 +493,9 @@ static void settings_dialog_build(GtkWindow *parent,
     build_separator_section(page, "sep-list-genres", gg, g_master, FALSE,
                             on_changed, user_data);
     adw_preferences_page_add(page, gg);
+
+    /* --------------------- Папки медиатеки ----------------------- */
+    build_folders_section(page, parent, on_changed, user_data);
 
     /* ------------------- Внешний редактор тегов ------------------ */
     build_tag_editor_section(page, parent);

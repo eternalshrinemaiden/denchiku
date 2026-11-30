@@ -18,7 +18,9 @@ typedef void (*WatcherChangedFunc)(GPtrArray *tracks, gpointer user_data);
 Watcher *watcher_new(void);
 void     watcher_set_changed_cb(Watcher *w, WatcherChangedFunc cb, gpointer user_data);
 
-/* Запускает рекурсивное слежение за корнем медиатеки. */
-void     watcher_start(Watcher *w, const char *root);
+/* Приводит набор отслеживаемых корней к folders (GPtrArray<char*>). Новые корни
+ * начинают обходиться, снятые — перестают отслеживаться. Можно вызывать
+ * многократно; watcher при этом не пересоздаётся. */
+void     watcher_set_roots(Watcher *w, GPtrArray *folders);
 
 void     watcher_free(Watcher *w);

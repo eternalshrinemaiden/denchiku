@@ -722,8 +722,23 @@ GdkTexture *ui_create_cover_texture(const char *cover_path, int size) {
     return texture;
 }
 
+/* Кэш доминирующего цвета по пути обложки. Расчёт строит гистограмму 40×40 и
+ * при каждом открытии страницы альбома выполнялся заново; цвет от темы не
+ * зависит (пастельная подстройка делается при отрисовке фона), поэтому храним
+ * результат как есть. Ключ — путь обложки, значение — GdkRGBA*. */
+static GHashTable *dominant_color_cache;
+
 gboolean ui_cover_dominant_color(const char *cover_path, GdkRGBA *out) {
     if (!cover_path || !*cover_path || !out) return FALSE;
+
+    if (dominant_color_cache) {
+        const GdkRGBA *cached = g_hash_table_lookup(dominant_color_cache, cover_path);
+        if (cached) {
+            *out = *cached;
+            return TRUE;
+        }
+    }
+
     if (!g_file_test(cover_path, G_FILE_TEST_EXISTS)) return FALSE;
 
     /* Уменьшаем обложку и собираем гистограмму квантованных цветов. */
@@ -807,13 +822,35 @@ gboolean ui_cover_dominant_color(const char *cover_path, GdkRGBA *out) {
     gtk_hsv_to_rgb(h, s, v, &out->red, &out->green, &out->blue);
 
     out->alpha = 1.0;
+
+    if (!dominant_color_cache) {
+        dominant_color_cache =
+            g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+    }
+    GdkRGBA *store = g_new(GdkRGBA, 1);
+    *store = *out;
+    g_hash_table_replace(dominant_color_cache, g_strdup(cover_path), store);
+
     return TRUE;
+}
+
+void ui_dominant_color_cache_clear(void) {
+    if (dominant_color_cache) g_hash_table_remove_all(dominant_color_cache);
 }
 
 void ui_pin_tracks_reference(GtkWidget *widget, GPtrArray *tracks) {
     if (!widget || !tracks) return;
     g_object_set_data_full(G_OBJECT(widget), "context-owner",
                            g_ptr_array_ref(tracks), (GDestroyNotify)g_ptr_array_unref);
+}
+
+char *ui_format_duration(guint seconds) {
+    if (seconds == 0) return g_strdup("—");
+    guint h = seconds / 3600;
+    guint m = (seconds % 3600) / 60;
+    guint s = seconds % 60;
+    if (h > 0) return g_strdup_printf("%u:%02u:%02u", h, m, s);
+    return g_strdup_printf("%u:%02u", m, s);
 }
 
 gint ui_compare_tracks_by_number(gconstpointer a, gconstpointer b) {
@@ -835,20 +872,63 @@ gint ui_compare_tracks_by_number(gconstpointer a, gconstpointer b) {
     return g_utf8_collate(t1->title ? t1->title : "", t2->title ? t2->title : "");
 }
 
+/* Индекс «альбом + исполнитель → треки» для ui_collect_album_tracks. Строится
+ * один раз на снимок медиатеки: иначе каждое открытие альбома и каждое
+ * контекстное меню карточки линейно сканируют всю библиотеку и сортируют
+ * результат. Индекс привязан к указателю массива треков; при появлении новой
+ * медиатеки окно вызывает ui_album_index_invalidate(). Ведро индекса владеет
+ * только массивом, элементы — заимствованные Track*. */
+static GHashTable *album_index;        /* "album\x1falbum_artist" -> GPtrArray<Track*> */
+static GPtrArray *album_index_source;  /* массив, под который построен индекс */
+
+void ui_album_index_invalidate(void) {
+    if (album_index) {
+        g_hash_table_destroy(album_index);
+        album_index = NULL;
+    }
+    album_index_source = NULL;
+}
+
+static void album_index_build(GPtrArray *all_tracks) {
+    ui_album_index_invalidate();
+    album_index_source = all_tracks;
+    if (!all_tracks) return;
+
+    album_index = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+                                        (GDestroyNotify)g_ptr_array_unref);
+    for (guint i = 0; i < all_tracks->len; i++) {
+        Track *t = g_ptr_array_index(all_tracks, i);
+        if (!t->album || !*t->album) continue;
+
+        char *key = track_album_key(t->album, t->album_artist);
+        GPtrArray *bucket = g_hash_table_lookup(album_index, key);
+        if (bucket) {
+            g_free(key);
+        } else {
+            bucket = g_ptr_array_new();
+            g_hash_table_insert(album_index, key, bucket);
+        }
+        g_ptr_array_add(bucket, t);
+    }
+
+    GHashTableIter it;
+    gpointer k, v;
+    g_hash_table_iter_init(&it, album_index);
+    while (g_hash_table_iter_next(&it, &k, &v))
+        g_ptr_array_sort(v, ui_compare_tracks_by_number);
+}
+
 GPtrArray *ui_collect_album_tracks(GPtrArray *all_tracks, const char *album,
                                    const char *album_artist) {
-    GPtrArray *out = g_ptr_array_new();
-    if (all_tracks) {
-        for (guint i = 0; i < all_tracks->len; i++) {
-            Track *t = g_ptr_array_index(all_tracks, i);
-            if (g_strcmp0(t->album, album) == 0 &&
-                g_strcmp0(t->album_artist, album_artist) == 0) {
-                g_ptr_array_add(out, t);
-            }
-        }
-    }
-    g_ptr_array_sort(out, ui_compare_tracks_by_number);
-    return out;
+    if (album_index_source != all_tracks) album_index_build(all_tracks);
+
+    if (!album_index) return g_ptr_array_new();
+
+    char *key = track_album_key(album, album_artist);
+    GPtrArray *bucket = g_hash_table_lookup(album_index, key);
+    g_free(key);
+
+    return bucket ? g_ptr_array_ref(bucket) : g_ptr_array_new();
 }
 
 void ui_highlight_playing_in_list(GtkListBox *list, const char *playing_uri) {

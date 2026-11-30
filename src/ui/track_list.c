@@ -222,15 +222,6 @@ static void playing_handler_bind(GtkWidget *box, TrackItem *item) {
     g_object_set_data(G_OBJECT(box), "playing-handler", GUINT_TO_POINTER((guint)id));
 }
 
-static char *format_duration(guint seconds) {
-    if (seconds == 0) return g_strdup("—");
-    guint h = seconds / 3600;
-    guint m = (seconds % 3600) / 60;
-    guint s = seconds % 60;
-    if (h > 0) return g_strdup_printf("%u:%02u:%02u", h, m, s);
-    return g_strdup_printf("%u:%02u", m, s);
-}
-
 /* ===== сортировка ===== */
 
 static int cmp_title(gconstpointer a, gconstpointer b, gpointer user_data) {
@@ -256,12 +247,10 @@ static int cmp_album(gconstpointer a, gconstpointer b, gpointer user_data) {
 
 static int cmp_year(gconstpointer a, gconstpointer b, gpointer user_data) {
     (void)user_data;
-    guint y1 = DENCHIKU_TRACK_ITEM((gpointer)a)->track->year;
-    guint y2 = DENCHIKU_TRACK_ITEM((gpointer)b)->track->year;
-    if (y1 == y2) return 0;
-    if (y1 == 0) return 1;  /* неизвестный год — в конец */
-    if (y2 == 0) return -1;
-    return y1 < y2 ? -1 : 1;
+    const Track *t1 = DENCHIKU_TRACK_ITEM((gpointer)a)->track;
+    const Track *t2 = DENCHIKU_TRACK_ITEM((gpointer)b)->track;
+    /* Сортируем по полной дате релиза (ISO-строка), а не только по году. */
+    return track_date_compare(t1->date, t2->date);
 }
 
 static int cmp_duration(gconstpointer a, gconstpointer b, gpointer user_data) {
@@ -706,7 +695,7 @@ static void duration_setup(GtkListItemFactory *factory, GtkListItem *li, gpointe
 static void duration_bind(GtkListItemFactory *factory, GtkListItem *li, gpointer user_data) {
     (void)factory; (void)user_data;
     Track *t = DENCHIKU_TRACK_ITEM(gtk_list_item_get_item(li))->track;
-    char *text = format_duration(t ? t->duration : 0);
+    char *text = ui_format_duration(t ? t->duration : 0);
     gtk_label_set_text(GTK_LABEL(gtk_list_item_get_child(li)), text);
     g_free(text);
 }
@@ -808,7 +797,7 @@ static void compact_bind(GtkListItemFactory *factory, GtkListItem *li, gpointer 
                        t->title ? t->title : "");
     gtk_label_set_text(GTK_LABEL(g_object_get_data(G_OBJECT(box), "artist-label")),
                        t->artist ? t->artist : "");
-    char *dur = format_duration(t->duration);
+    char *dur = ui_format_duration(t->duration);
     gtk_label_set_text(GTK_LABEL(g_object_get_data(G_OBJECT(box), "duration-label")), dur);
     g_free(dur);
     row_set_playing(g_object_get_data(G_OBJECT(box), "title-label"),

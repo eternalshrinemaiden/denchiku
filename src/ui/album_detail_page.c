@@ -77,24 +77,6 @@ static char *build_artist_markup(const char *album_artist) {
     return g_string_free(s, FALSE);
 }
 
-/* TRUE, если тег album_artist (с учётом разбиения) содержит исполнителя.
- * Используется для привязки альбомов к исполнителю в секциях «другие альбомы»,
- * чтобы совместные альбомы («A & B») попадали и к «A», и к «B». */
-static gboolean tag_has_artist(const char *tag, const char *artist) {
-    char **names = track_split_artists(tag);
-    if (!names) return FALSE;
-
-    gboolean found = FALSE;
-    for (guint i = 0; names[i] != NULL; i++) {
-        if (g_strcmp0(names[i], artist) == 0) {
-            found = TRUE;
-            break;
-        }
-    }
-    g_strfreev(names);
-    return found;
-}
-
 /* ===== Цветной фон страницы: градиент от доминирующего цвета обложки к
  * прозрачному сверху вниз ===== */
 
@@ -279,6 +261,12 @@ static void ensure_album_page_css(void) {
         "  min-width: 0;"
         "  border-radius: 999px;"
         "  background: color-mix(in srgb, currentColor 10%, transparent);"
+        "}"
+        /* Тень обложки шапки: отделяет её от цветного градиента фона. Тень
+         * рисуется по внешнему контуру карточки и не обрезается overflow:hidden
+         * (тот клипует только детей). */
+        ".album-cover-shadow {"
+        "  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);"
         "}");
     gtk_style_context_add_provider_for_display(gdk_display_get_default(),
                                                GTK_STYLE_PROVIDER(css),
@@ -286,17 +274,48 @@ static void ensure_album_page_css(void) {
     g_object_unref(css);
 }
 
+/* Русская форма числительного: 1 день / 2 дня / 5 дней. */
+static const char *plural_form(guint n, const char *one, const char *few, const char *many) {
+    guint n10 = n % 10;
+    guint n100 = n % 100;
+    if (n10 == 1 && n100 != 11) return one;
+    if (n10 >= 2 && n10 <= 4 && !(n100 >= 12 && n100 <= 14)) return few;
+    return many;
+}
+
+/* Суммарная длительность альбома парой крупнейших единиц: «X дней, Y часов»,
+ * «X часов, Y минут», «X минут, Y секунд» или «X секунд». */
+static char *format_total_duration(guint seconds) {
+    guint days  = seconds / 86400;
+    guint hours = (seconds % 86400) / 3600;
+    guint mins  = (seconds % 3600) / 60;
+    guint secs  = seconds % 60;
+
+    if (days > 0)
+        return g_strdup_printf("%u %s, %u %s",
+                               days, plural_form(days, "день", "дня", "дней"),
+                               hours, plural_form(hours, "час", "часа", "часов"));
+    if (hours > 0)
+        return g_strdup_printf("%u %s, %u %s",
+                               hours, plural_form(hours, "час", "часа", "часов"),
+                               mins, plural_form(mins, "минута", "минуты", "минут"));
+    if (mins > 0)
+        return g_strdup_printf("%u %s, %u %s",
+                               mins, plural_form(mins, "минута", "минуты", "минут"),
+                               secs, plural_form(secs, "секунда", "секунды", "секунд"));
+    return g_strdup_printf("%u %s", secs, plural_form(secs, "секунда", "секунды", "секунд"));
+}
+
 typedef struct {
     GtkWidget *hero_box;
     GtkWidget *meta_box;
     GtkWidget *cover_box;
-    GtkWidget *year_lbl;
+    GtkWidget *info_row;   /* строка «дата релиза · суммарная длительность» */
     GtkWidget *title_lbl;
     GtkWidget *artist_lbl;
     GtkWidget *genre_box;
     GtkWidget *play_btn;
     gboolean is_narrow;
-    guint layout_idle_id;
 } AlbumHeroLayout;
 
 static void on_play_all_clicked(GtkButton *btn, gpointer user_data) {
@@ -353,6 +372,7 @@ static GtkWidget *create_fixed_cover_box(const char *cover_path) {
     GtkWidget *card = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_set_overflow(card, GTK_OVERFLOW_HIDDEN);
     gtk_widget_add_css_class(card, "card");
+    gtk_widget_add_css_class(card, "album-cover-shadow");
     gtk_aspect_frame_set_child(GTK_ASPECT_FRAME(aspect), card);
 
     /* Обложку декодируем до box_size с сохранением пропорций: натуральный размер
@@ -389,7 +409,7 @@ static GtkWidget *create_fixed_cover_box(const char *cover_path) {
 
     /* Без обложки пропорцию задать нечем — держим квадрат box_size с иконкой. */
     gtk_widget_set_size_request(aspect, box_size, box_size);
-    GtkWidget *icon = gtk_image_new_from_icon_name("media-optical-cd-audio-symbolic");
+    GtkWidget *icon = gtk_image_new_from_icon_name("media-optical-symbolic");
     gtk_image_set_pixel_size(GTK_IMAGE(icon), 96);
     gtk_widget_set_halign(icon, GTK_ALIGN_CENTER);
     gtk_widget_set_valign(icon, GTK_ALIGN_CENTER);
@@ -422,10 +442,7 @@ static void apply_hero_layout(AlbumHeroLayout *hl, gboolean narrow) {
         gtk_widget_set_halign(hl->meta_box, GTK_ALIGN_FILL);
     }
 
-    if (hl->year_lbl) {
-        gtk_label_set_xalign(GTK_LABEL(hl->year_lbl), xalign);
-        gtk_widget_set_halign(hl->year_lbl, align);
-    }
+    if (hl->info_row) gtk_widget_set_halign(hl->info_row, align);
 
     gtk_label_set_xalign(GTK_LABEL(hl->title_lbl), xalign);
     gtk_label_set_justify(GTK_LABEL(hl->title_lbl), justify);
@@ -457,14 +474,24 @@ struct _DenchikuHeroHolder {
 
 G_DEFINE_FINAL_TYPE(DenchikuHeroHolder, denchiku_hero_holder, GTK_TYPE_WIDGET)
 
-/* В GTK4 нет сигнала о ресайзе окна, поэтому раскладку переключаем прямо в
- * allocate — он вызывается только при реальном изменении размера, без опроса
- * кадров. */
+/* Раскладку шапки выбираем прямо в измерении: по ширине окна решаем, складывать
+ * шапку в столбик или нет, и измеряем уже в нужной ориентации. Тогда один цикл
+ * раскладки сразу даёт корректные размеры — без отложенного переключения, которое
+ * оставляло кадр со старой ориентацией. Ширину берём у окна, а не у страницы:
+ * страница лежит в GtkScrolledWindow с горизонтальной политикой NEVER, который
+ * выдаёт содержимому его минимальную ширину, и по собственной ширине шапка
+ * «залипала» бы в горизонтальном виде. */
 static void denchiku_hero_holder_measure(GtkWidget *widget, GtkOrientation orientation,
                                       int for_size, int *minimum, int *natural,
                                       int *minimum_baseline, int *natural_baseline) {
     DenchikuHeroHolder *self = DENCHIKU_HERO_HOLDER(widget);
     if (self->child) {
+        if (self->hl) {
+            GtkRoot *root = gtk_widget_get_root(widget);
+            int avail = (root && GTK_IS_WINDOW(root))
+                            ? gtk_widget_get_width(GTK_WIDGET(root)) : 0;
+            if (avail > 0) apply_hero_layout(self->hl, avail < HERO_NARROW_WIDTH);
+        }
         gtk_widget_measure(self->child, orientation, for_size,
                            minimum, natural, minimum_baseline, natural_baseline);
     } else {
@@ -473,40 +500,13 @@ static void denchiku_hero_holder_measure(GtkWidget *widget, GtkOrientation orien
     }
 }
 
-/* Менять ориентацию/порядок нельзя прямо в allocate: вызванный оттуда
- * gtk_widget_queue_resize() GTK молча игнорирует, и шапка осталась бы
- * выделенной по размерам прежней ориентации. Поэтому переключаем раскладку
- * отложенно (в idle), когда раскладка уже завершена. */
-static gboolean hero_apply_idle(gpointer data) {
-    AlbumHeroLayout *hl = data;
-    hl->layout_idle_id = 0;
-    GtkRoot *root = gtk_widget_get_root(hl->hero_box);
-    int avail = (root && GTK_IS_WINDOW(root)) ? gtk_widget_get_width(GTK_WIDGET(root)) : 0;
-    if (avail > 0) apply_hero_layout(hl, avail < HERO_NARROW_WIDTH);
-    return G_SOURCE_REMOVE;
-}
-
 static void hero_layout_free(gpointer data) {
-    AlbumHeroLayout *hl = data;
-    if (hl->layout_idle_id) g_source_remove(hl->layout_idle_id);
-    g_free(hl);
+    g_free(data);
 }
 
 static void denchiku_hero_holder_allocate(GtkWidget *widget, int width, int height, int baseline) {
     DenchikuHeroHolder *self = DENCHIKU_HERO_HOLDER(widget);
     if (!self->child) return;
-    /* Решение принимаем по ширине окна: страница альбома лежит в GtkScrolledWindow
-     * с горизонтальной политикой NEVER, который выдаёт содержимому его
-     * минимальную ширину, поэтому по собственной ширине шапка «залипала» бы в
-     * горизонтальном виде. */
-    GtkRoot *root = gtk_widget_get_root(widget);
-    int avail = (root && GTK_IS_WINDOW(root)) ? gtk_widget_get_width(GTK_WIDGET(root)) : 0;
-    if (avail > 0) {
-        gboolean narrow = avail < HERO_NARROW_WIDTH;
-        if (narrow != self->hl->is_narrow && self->hl->layout_idle_id == 0) {
-            self->hl->layout_idle_id = g_idle_add(hero_apply_idle, self->hl);
-        }
-    }
     gtk_widget_allocate(self->child, width, height, baseline, NULL);
 }
 
@@ -608,6 +608,15 @@ static GtkWidget *create_album_track_row(Player *player, Track *t, const char *p
     gtk_widget_add_css_class(num_lbl, "numeric");
     adw_action_row_add_prefix(row, num_lbl);
 
+    /* Длительность трека справа от строки. */
+    char *dur_str = ui_format_duration(t->duration);
+    GtkWidget *dur_lbl = gtk_label_new(dur_str);
+    g_free(dur_str);
+    gtk_label_set_xalign(GTK_LABEL(dur_lbl), 1.0);
+    gtk_widget_add_css_class(dur_lbl, "dim-label");
+    gtk_widget_add_css_class(dur_lbl, "numeric");
+    adw_action_row_add_suffix(row, dur_lbl);
+
     gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(row), TRUE);
     g_object_set_data(G_OBJECT(row), "track", t);
     /* Индекс в массиве треков (значение — индекс + 1, чтобы 0 значило «нет»). */
@@ -684,13 +693,33 @@ static GtkWidget *create_other_album_card(OtherAlbum *oa) {
     return btn;
 }
 
-/* Собирает другие альбомы исполнителя artist: пары (название, album_artist),
- * которые (с учётом разбиения) принадлежат artist, кроме текущего альбома.
- * Возвращает GPtrArray<OtherAlbum*>. */
-static GPtrArray *collect_other_albums(GPtrArray *all_tracks, const char *artist,
-                                       const char *cur_album, const char *cur_album_artist) {
-    GPtrArray *out = g_ptr_array_new_with_free_func(other_album_free);
-    GHashTable *by_key = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+/* Собирает «другие альбомы» сразу для всех исполнителей открытого альбома одним
+ * проходом по библиотеке: тег album_artist каждого трека разбивается один раз
+ * (раньше для этого был отдельный проход на каждого исполнителя). Альбом попадает
+ * в секцию каждого исполнителя, которому принадлежит, поэтому совместные альбомы
+ * («A & B») видны и у «A», и у «B». Возвращает хэш artist -> GPtrArray<OtherAlbum*>
+ * (значения владеют элементами; ключи — имена из artists). */
+static GHashTable *collect_other_albums_by_artist(GPtrArray *all_tracks,
+                                                  char **artists,
+                                                  const char *cur_album,
+                                                  const char *cur_album_artist) {
+    GHashTable *by_artist = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+                                                  (GDestroyNotify)g_ptr_array_unref);
+    /* Множество исполнителей альбома: по нему решаем, кому принадлежит трек. */
+    GHashTable *artist_set = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    /* Для каждого исполнителя — множество уже добавленных (альбом, album_artist),
+     * чтобы не дублировать карточки одного альбома. */
+    GHashTable *seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+                                             (GDestroyNotify)g_hash_table_unref);
+
+    for (guint i = 0; artists[i] != NULL; i++) {
+        if (!*artists[i] || g_hash_table_contains(artist_set, artists[i])) continue;
+        g_hash_table_add(artist_set, g_strdup(artists[i]));
+        g_hash_table_insert(by_artist, g_strdup(artists[i]),
+                            g_ptr_array_new_with_free_func(other_album_free));
+        g_hash_table_insert(seen, g_strdup(artists[i]),
+                            g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL));
+    }
 
     for (guint i = 0; i < all_tracks->len; i++) {
         Track *t = g_ptr_array_index(all_tracks, i);
@@ -699,26 +728,34 @@ static GPtrArray *collect_other_albums(GPtrArray *all_tracks, const char *artist
             g_strcmp0(t->album_artist, cur_album_artist) == 0) {
             continue; /* сам открытый альбом */
         }
-        if (!tag_has_artist(t->album_artist, artist)) continue;
 
-        char *key = g_strdup_printf("%s\x1f%s",
-                                    t->album, t->album_artist ? t->album_artist : "");
-        if (g_hash_table_contains(by_key, key)) {
-            g_free(key);
-            continue;
+        char **names = track_split_artists(t->album_artist);
+        if (!names) continue;
+        for (guint j = 0; names[j] != NULL; j++) {
+            if (!g_hash_table_contains(artist_set, names[j])) continue;
+
+            GHashTable *artist_seen = g_hash_table_lookup(seen, names[j]);
+            char *key = g_strdup_printf("%s\x1f%s",
+                                        t->album, t->album_artist ? t->album_artist : "");
+            if (g_hash_table_contains(artist_seen, key)) {
+                g_free(key);
+                continue;
+            }
+            g_hash_table_add(artist_seen, key);
+
+            OtherAlbum *oa = g_new0(OtherAlbum, 1);
+            oa->album = g_strdup(t->album);
+            oa->album_artist = g_strdup(t->album_artist);
+            oa->cover = g_strdup(t->cover_path);
+            oa->year = t->year;
+            g_ptr_array_add(g_hash_table_lookup(by_artist, names[j]), oa);
         }
-        g_hash_table_add(by_key, key);
-
-        OtherAlbum *oa = g_new0(OtherAlbum, 1);
-        oa->album = g_strdup(t->album);
-        oa->album_artist = g_strdup(t->album_artist);
-        oa->cover = g_strdup(t->cover_path);
-        oa->year = t->year;
-        g_ptr_array_add(out, oa);
+        g_strfreev(names);
     }
 
-    g_hash_table_destroy(by_key);
-    return out;
+    g_hash_table_destroy(artist_set);
+    g_hash_table_destroy(seen);
+    return by_artist;
 }
 
 /* Заголовок с именем исполнителя и горизонтальная полка карточек. */
@@ -801,6 +838,75 @@ static GtkWidget *create_genre_chips(GPtrArray *genres) {
     return box;
 }
 
+/* ===== кэш построенных страниц альбома =====
+ * Открытие страницы альбома — самая дорогая часть навигации: декодирование
+ * обложки, построение списка треков и секций «другие альбомы». Уже построенную
+ * и снятую с навигации страницу переиспользуем при повторном открытии того же
+ * альбома. Ключ — название альбома + album_artist. Кэш ограничен по числу
+ * страниц; при обновлении медиатеки или смене tag-splitting его сбрасывает окно
+ * (album_detail_page_cache_clear), иначе страница показала бы устаревший состав
+ * и устаревшие ссылки на треки. */
+#define ALBUM_PAGE_CACHE_MAX 6
+
+static GHashTable *page_cache; /* ключ -> AdwNavigationPage* (кэш держит ссылку) */
+static GQueue *page_lru;       /* ключи в порядке использования: голова — самый старый */
+
+static void album_page_cache_touch(const char *key) {
+    if (!page_lru) return;
+    for (GList *l = page_lru->head; l; l = l->next) {
+        if (g_strcmp0(l->data, key) == 0) {
+            gpointer k = l->data;
+            g_queue_unlink(page_lru, l);
+            g_queue_push_tail(page_lru, k);
+            return;
+        }
+    }
+}
+
+/* Возвращает закэшированную страницу, только если она снята с навигации: у
+ * виджета один родитель, поэтому страницу, лежащую в стеке, переиспользовать
+ * нельзя. */
+static AdwNavigationPage *album_page_cache_lookup(const char *key) {
+    if (!page_cache) return NULL;
+    AdwNavigationPage *page = g_hash_table_lookup(page_cache, key);
+    if (!page || gtk_widget_get_parent(GTK_WIDGET(page)) != NULL) return NULL;
+    album_page_cache_touch(key);
+    return page;
+}
+
+static void album_page_cache_store(const char *key, AdwNavigationPage *page) {
+    if (!page_cache) {
+        page_cache = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+                                           (GDestroyNotify)g_object_unref);
+        page_lru = g_queue_new();
+    }
+    if (g_hash_table_contains(page_cache, key)) return;
+
+    g_object_ref(page);
+    g_hash_table_insert(page_cache, g_strdup(key), page);
+    g_queue_push_tail(page_lru, g_strdup(key));
+
+    /* Вытесняем самые давние снятые страницы, пока не уложимся в предел.
+     * Страницы, лежащие в стеке, не трогаем: их освободит навигация. */
+    while (g_queue_get_length(page_lru) > ALBUM_PAGE_CACHE_MAX) {
+        gpointer old = g_queue_pop_head(page_lru);
+        AdwNavigationPage *p = g_hash_table_lookup(page_cache, old);
+        if (p && gtk_widget_get_parent(GTK_WIDGET(p)) == NULL) {
+            g_hash_table_remove(page_cache, old); /* отпускает ключ и страницу */
+            g_free(old);
+        } else {
+            g_queue_push_tail(page_lru, old);
+            break;
+        }
+    }
+}
+
+void album_detail_page_cache_clear(void) {
+    if (!page_cache) return;
+    g_hash_table_remove_all(page_cache);
+    if (page_lru) g_queue_clear_full(page_lru, g_free);
+}
+
 AdwNavigationPage *album_detail_page_create(Player *player,
                                             GPtrArray *all_tracks,
                                             const char *album_name,
@@ -808,10 +914,24 @@ AdwNavigationPage *album_detail_page_create(Player *player,
                                             GtkListBox **out_track_list) {
     if (!all_tracks || !album_name) return NULL;
 
+    char *cache_key = track_album_key(album_name, album_artist);
+    AdwNavigationPage *cached = album_page_cache_lookup(cache_key);
+    if (cached) {
+        /* Подсветку играющего пересчитываем: пока страница лежала в кэше,
+         * текущий трек мог смениться. */
+        Track *cur = player_get_current_track(player);
+        ui_highlight_playing_on_page(GTK_WIDGET(cached), cur ? cur->uri : NULL);
+        if (out_track_list)
+            *out_track_list = g_object_get_data(G_OBJECT(cached), "track-list");
+        g_free(cache_key);
+        return cached;
+    }
+
     GPtrArray *filtered = ui_collect_album_tracks(all_tracks, album_name, album_artist);
 
     if (filtered->len == 0) {
         g_ptr_array_unref(filtered);
+        g_free(cache_key);
         return NULL;
     }
 
@@ -839,16 +959,42 @@ AdwNavigationPage *album_detail_page_create(Player *player,
     gtk_widget_set_valign(hl->meta_box, GTK_ALIGN_CENTER);
     gtk_widget_set_hexpand(hl->meta_box, TRUE);
 
-    if (first->year > 0) {
-        char *year_str = g_strdup_printf("%u", first->year);
-        hl->year_lbl = gtk_label_new(year_str);
-        gtk_label_set_xalign(GTK_LABEL(hl->year_lbl), 0.0f);
-        gtk_widget_set_halign(hl->year_lbl, GTK_ALIGN_START);
-        gtk_widget_add_css_class(hl->year_lbl, "dim-label");
-        gtk_widget_add_css_class(hl->year_lbl, "caption-heading");
-        gtk_box_append(GTK_BOX(hl->meta_box), hl->year_lbl);
-        g_free(year_str);
+    /* Строка метаданных: дата релиза («2025» / «октябрь 2025» / «25 октября
+     * 2025» — по полноте тега) и суммарная длительность альбома. */
+    char *date_str = track_date_display(first->date);
+    guint total_duration = 0;
+    for (guint i = 0; i < filtered->len; i++)
+        total_duration += ((Track *)g_ptr_array_index(filtered, i))->duration;
+
+    if (date_str || total_duration > 0) {
+        hl->info_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+        gtk_widget_set_halign(hl->info_row, GTK_ALIGN_START);
+
+        if (date_str) {
+            GtkWidget *date_lbl = gtk_label_new(date_str);
+            gtk_label_set_xalign(GTK_LABEL(date_lbl), 0.0f);
+            gtk_widget_add_css_class(date_lbl, "dim-label");
+            gtk_widget_add_css_class(date_lbl, "caption-heading");
+            gtk_box_append(GTK_BOX(hl->info_row), date_lbl);
+        }
+        if (total_duration > 0) {
+            if (date_str) {
+                GtkWidget *dot = gtk_label_new("·");
+                gtk_widget_add_css_class(dot, "dim-label");
+                gtk_widget_add_css_class(dot, "caption-heading");
+                gtk_box_append(GTK_BOX(hl->info_row), dot);
+            }
+            char *total_str = format_total_duration(total_duration);
+            GtkWidget *dur_lbl = gtk_label_new(total_str);
+            g_free(total_str);
+            gtk_label_set_xalign(GTK_LABEL(dur_lbl), 0.0f);
+            gtk_widget_add_css_class(dur_lbl, "dim-label");
+            gtk_widget_add_css_class(dur_lbl, "caption-heading");
+            gtk_box_append(GTK_BOX(hl->info_row), dur_lbl);
+        }
+        gtk_box_append(GTK_BOX(hl->meta_box), hl->info_row);
     }
+    g_free(date_str);
 
     hl->title_lbl = gtk_label_new(first->album);
     gtk_label_set_xalign(GTK_LABEL(hl->title_lbl), 0.0f);
@@ -941,66 +1087,75 @@ AdwNavigationPage *album_detail_page_create(Player *player,
     gtk_box_append(GTK_BOX(hl->hero_box), hl->cover_box);
     g_object_set_data_full(G_OBJECT(hl->hero_box), "hero-layout", hl, hero_layout_free);
     gtk_box_append(GTK_BOX(vbox), denchiku_hero_holder_new(hl));
-/* Список треков альбома */
-GtkListBox *sub_list = GTK_LIST_BOX(gtk_list_box_new());
-gtk_widget_add_css_class(GTK_WIDGET(sub_list), "boxed-list");
-gtk_list_box_set_selection_mode(sub_list, GTK_SELECTION_NONE);
-g_object_set_data_full(G_OBJECT(sub_list), "context-tracks",
-g_ptr_array_ref(filtered), (GDestroyNotify)g_ptr_array_unref);
-ui_pin_tracks_reference(GTK_WIDGET(sub_list), all_tracks);
-g_signal_connect(sub_list, "row-activated", G_CALLBACK(on_album_track_activated), player);
-Track *cur = player_get_current_track(player);
-const char *playing_uri = cur ? cur->uri : NULL;
-/* Разделители дисков показываем только у многодисковых альбомов или когда у
- * дисков есть подзаголовок, иначе список однодисковых альбомов получил бы
- * лишний заголовок «Диск 1». */
-guint max_disc = 0;
-gboolean any_subtitle = FALSE;
-for (guint i = 0; i < filtered->len; i++) {
-    Track *t = g_ptr_array_index(filtered, i);
-    if (t->disc_number > max_disc) max_disc = t->disc_number;
-    if (t->disc_subtitle && *t->disc_subtitle) any_subtitle = TRUE;
-}
-gboolean show_discs = max_disc > 1 || any_subtitle;
-gtk_list_box_set_header_func(sub_list, album_track_header_func,
-                             GINT_TO_POINTER(show_discs), NULL);
-for (guint i = 0; i < filtered->len; i++) {
-    Track *t = g_ptr_array_index(filtered, i);
-    gtk_list_box_append(sub_list, create_album_track_row(player, t, playing_uri, i));
-}
-if (out_track_list) *out_track_list = sub_list;
-g_ptr_array_unref(filtered);
-gtk_box_append(GTK_BOX(vbox), GTK_WIDGET(sub_list));
 
-/* Под списком треков — «другие альбомы» каждого исполнителя альбома. При
- * нескольких исполнителях секций столько же. */
-char **album_artists = track_split_artists(album_artist);
-if (album_artists) {
-    GHashTable *seen_artists = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
-    for (guint i = 0; album_artists[i] != NULL; i++) {
-        const char *artist = album_artists[i];
-        if (!*artist || g_hash_table_contains(seen_artists, artist)) continue;
-        g_hash_table_add(seen_artists, g_strdup(artist));
+    /* Список треков альбома */
+    GtkListBox *sub_list = GTK_LIST_BOX(gtk_list_box_new());
+    gtk_widget_add_css_class(GTK_WIDGET(sub_list), "boxed-list");
+    gtk_list_box_set_selection_mode(sub_list, GTK_SELECTION_NONE);
+    g_object_set_data_full(G_OBJECT(sub_list), "context-tracks",
+                           g_ptr_array_ref(filtered), (GDestroyNotify)g_ptr_array_unref);
+    ui_pin_tracks_reference(GTK_WIDGET(sub_list), all_tracks);
+    g_signal_connect(sub_list, "row-activated", G_CALLBACK(on_album_track_activated), player);
 
-        GPtrArray *others = collect_other_albums(all_tracks, artist, album_name, album_artist);
-        if (others->len > 0) {
-            gtk_box_append(GTK_BOX(vbox), create_other_albums_section(artist, others));
-        }
-        g_ptr_array_unref(others);
+    Track *cur = player_get_current_track(player);
+    const char *playing_uri = cur ? cur->uri : NULL;
+    /* Разделители дисков показываем только у многодисковых альбомов или когда у
+     * дисков есть подзаголовок, иначе список однодисковых альбомов получил бы
+     * лишний заголовок «Диск 1». */
+    guint max_disc = 0;
+    gboolean any_subtitle = FALSE;
+    for (guint i = 0; i < filtered->len; i++) {
+        Track *t = g_ptr_array_index(filtered, i);
+        if (t->disc_number > max_disc) max_disc = t->disc_number;
+        if (t->disc_subtitle && *t->disc_subtitle) any_subtitle = TRUE;
     }
-    g_hash_table_destroy(seen_artists);
-    g_strfreev(album_artists);
-}
+    gboolean show_discs = max_disc > 1 || any_subtitle;
+    gtk_list_box_set_header_func(sub_list, album_track_header_func,
+                                 GINT_TO_POINTER(show_discs), NULL);
+    for (guint i = 0; i < filtered->len; i++) {
+        Track *t = g_ptr_array_index(filtered, i);
+        gtk_list_box_append(sub_list, create_album_track_row(player, t, playing_uri, i));
+    }
+    if (out_track_list) *out_track_list = sub_list;
+    g_ptr_array_unref(filtered);
+    gtk_box_append(GTK_BOX(vbox), GTK_WIDGET(sub_list));
 
-adw_clamp_set_child(ADW_CLAMP(clamp), vbox);
-gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(outer_scroll), clamp);
-AdwToolbarView *tv = ADW_TOOLBAR_VIEW(adw_toolbar_view_new());
-AdwHeaderBar *hb = ADW_HEADER_BAR(adw_header_bar_new());
-adw_header_bar_set_show_start_title_buttons(hb, FALSE);
-adw_toolbar_view_add_top_bar(tv, GTK_WIDGET(hb));
-adw_toolbar_view_set_content(tv, outer_scroll);
-/* Цветной градиент из обложки кладём под всю страницу, поэтому он закрашивает и
- * область заголовка. Заголовок делаем прозрачным через CSS (см. ensure_album_page_css). */
+    /* Под списком треков — «другие альбомы» каждого исполнителя альбома. При
+     * нескольких исполнителях секций столько же; сами альбомы собираются одним
+     * проходом по библиотеке (см. collect_other_albums_by_artist). */
+    char **album_artists = track_split_artists(album_artist);
+    if (album_artists) {
+        GHashTable *by_artist = collect_other_albums_by_artist(
+            all_tracks, album_artists, album_name, album_artist);
+        GHashTable *seen_artists =
+            g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+        for (guint i = 0; album_artists[i] != NULL; i++) {
+            const char *artist = album_artists[i];
+            if (!*artist || g_hash_table_contains(seen_artists, artist)) continue;
+            g_hash_table_add(seen_artists, g_strdup(artist));
+
+            GPtrArray *others = g_hash_table_lookup(by_artist, artist);
+            if (others && others->len > 0) {
+                gtk_box_append(GTK_BOX(vbox), create_other_albums_section(artist, others));
+            }
+        }
+        g_hash_table_destroy(seen_artists);
+        g_hash_table_destroy(by_artist);
+        g_strfreev(album_artists);
+    }
+
+    adw_clamp_set_child(ADW_CLAMP(clamp), vbox);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(outer_scroll), clamp);
+
+    AdwToolbarView *tv = ADW_TOOLBAR_VIEW(adw_toolbar_view_new());
+    AdwHeaderBar *hb = ADW_HEADER_BAR(adw_header_bar_new());
+    adw_header_bar_set_show_start_title_buttons(hb, FALSE);
+    adw_toolbar_view_add_top_bar(tv, GTK_WIDGET(hb));
+    adw_toolbar_view_set_content(tv, outer_scroll);
+
+    /* Цветной градиент из обложки кладём под всю страницу, поэтому он закрашивает
+     * и область заголовка. Заголовок делаем прозрачным через CSS
+     * (см. ensure_album_page_css). */
     GtkWidget *backdrop = album_backdrop_new();
     GdkRGBA accent;
     if (ui_cover_dominant_color(first->cover_path, &accent)) {
@@ -1015,6 +1170,7 @@ adw_toolbar_view_set_content(tv, outer_scroll);
      * цветной фон за собой, а не оставляет его неподвижным фоном окна. */
     g_signal_connect(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(outer_scroll)),
                      "value-changed", G_CALLBACK(on_backdrop_scroll), backdrop);
+
     GtkWidget *page_overlay = gtk_overlay_new();
     gtk_overlay_set_child(GTK_OVERLAY(page_overlay), backdrop);
     gtk_widget_set_hexpand(GTK_WIDGET(tv), TRUE);
@@ -1033,6 +1189,7 @@ adw_toolbar_view_set_content(tv, outer_scroll);
     g_signal_connect_object(sm, "notify::dark",
                             G_CALLBACK(on_style_manager_dark_changed), page_overlay, 0);
     ensure_album_page_css();
+
     AdwNavigationPage *page = adw_navigation_page_new(page_overlay, album_name);
     /* Регистрируем список треков для подсветки играющего: если страницу открыл
      * другой раздел (исполнители/жанры/треки), его обновление подсветки найдёт
@@ -1041,5 +1198,12 @@ adw_toolbar_view_set_content(tv, outer_scroll);
     g_ptr_array_add(lists, sub_list);
     g_object_set_data_full(G_OBJECT(page), "playing-listboxes", lists,
                            (GDestroyNotify)g_ptr_array_unref);
+
+    /* Список отдаём и через данные страницы: кэш возвращает готовую страницу без
+     * повторного построения, и вызывающему всё равно нужен её список треков. */
+    g_object_set_data(G_OBJECT(page), "track-list", sub_list);
+
+    album_page_cache_store(cache_key, page);
+    g_free(cache_key);
     return page;
 }

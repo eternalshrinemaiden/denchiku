@@ -1,5 +1,79 @@
 #include "track.h"
 #include "settings.h"
+#include <string.h>
+
+/* Год из начала ISO-даты (первые 4 цифры) или 0, если дата пуста/битая. */
+static guint date_year_value(const char *date) {
+    if (!date) return 0;
+    for (guint i = 0; i < 4; i++) {
+        if (date[i] < '0' || date[i] > '9') return 0;
+    }
+    return (guint)(date[0] - '0') * 1000 + (guint)(date[1] - '0') * 100
+         + (guint)(date[2] - '0') * 10   + (guint)(date[3] - '0');
+}
+
+/* Читает ndigits цифр из date, начиная с позиции start (проверяя границы).
+ * Возвращает 0, если очередной символ не цифра (строка кончилась/битая). */
+static guint date_digits(const char *date, guint start, guint ndigits) {
+    guint v = 0;
+    for (guint i = 0; i < ndigits; i++) {
+        char c = date[start + i];
+        if (c < '0' || c > '9') return 0;
+        v = v * 10 + (guint)(c - '0');
+    }
+    return v;
+}
+
+static const char *const MONTHS_NOM[] = {
+    "январь", "февраль", "март", "апрель", "май", "июнь",
+    "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"
+};
+static const char *const MONTHS_GEN[] = {
+    "января", "февраля", "марта", "апреля", "мая", "июня",
+    "июля", "августа", "сентября", "октября", "ноября", "декабря"
+};
+
+int track_date_compare(const char *a, const char *b) {
+    gboolean ea = !a || !*a;
+    gboolean eb = !b || !*b;
+    if (ea && eb) return 0;
+    if (ea) return 1;  /* неизвестная дата — в конец */
+    if (eb) return -1;
+    /* ISO-формат сравнивается лексикографически: «2025» < «2025-10» <
+     * «2025-10-25». */
+    return g_strcmp0(a, b);
+}
+
+char *track_date_year(const char *date) {
+    guint y = date_year_value(date);
+    if (y == 0) return NULL;
+    return g_strdup_printf("%04u", y);
+}
+
+char *track_date_display(const char *date) {
+    guint y = date_year_value(date);
+    if (y == 0) return NULL;
+
+    /* Только год. */
+    if (date[4] != '-') return g_strdup_printf("%04u", y);
+
+    guint m = date_digits(date, 5, 2);
+    if (m < 1 || m > 12) return g_strdup_printf("%04u", y);
+
+    /* Год и месяц. */
+    if (date[7] != '-') return g_strdup_printf("%s %04u", MONTHS_NOM[m - 1], y);
+
+    guint d = date_digits(date, 8, 2);
+    if (d < 1 || d > 31) return g_strdup_printf("%s %04u", MONTHS_NOM[m - 1], y);
+
+    /* Полная дата. */
+    return g_strdup_printf("%u %s %04u", d, MONTHS_GEN[m - 1], y);
+}
+
+char *track_album_key(const char *album, const char *album_artist) {
+    return g_strdup_printf("%s\x1f%s", album ? album : "",
+                           album_artist ? album_artist : "");
+}
 
 /* Общий сплиттер тега: режет строку по скомпилированному выражению re,
  * обрезает пробелы и отбрасывает пустые куски. Если re == NULL (разбиение
@@ -55,7 +129,7 @@ gboolean track_is_single(const Track *t) {
 Track *track_new(const char *uri, const char *title, const char *artist,
                  const char *album, const char *album_artist, const char *genre,
                  guint track_number, guint disc_number, const char *disc_subtitle,
-                 guint year, const char *cover_path, guint duration) {
+                 const char *date, const char *cover_path, guint duration) {
     Track *t = g_new0(Track, 1);
     t->refcount      = 1;
     t->uri           = g_strdup(uri);
@@ -67,7 +141,8 @@ Track *track_new(const char *uri, const char *title, const char *artist,
     t->track_number  = track_number;
     t->disc_number   = disc_number;
     t->disc_subtitle = g_strdup(disc_subtitle);
-    t->year          = year;
+    t->date          = g_strdup(date);
+    t->year          = date_year_value(date);
     t->cover_path    = g_strdup(cover_path);
     t->duration      = duration;
     return t;
@@ -77,7 +152,7 @@ Track *track_copy(const Track *t) {
     if (!t) return NULL;
     Track *copy = track_new(t->uri, t->title, t->artist, t->album, t->album_artist,
                             t->genre, t->track_number, t->disc_number, t->disc_subtitle,
-                            t->year, t->cover_path, t->duration);
+                            t->date, t->cover_path, t->duration);
     copy->mtime = t->mtime;
     copy->size  = t->size;
     return copy;
@@ -98,6 +173,7 @@ void track_unref(Track *t) {
     g_free(t->album_artist);
     g_free(t->genre);
     g_free(t->disc_subtitle);
+    g_free(t->date);
     g_free(t->cover_path);
     g_free(t);
 }

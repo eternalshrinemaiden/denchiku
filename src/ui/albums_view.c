@@ -15,7 +15,7 @@ struct _AlbumItem {
     GObject parent_instance;
     char *album;
     char *artist;
-    guint year;
+    char *date;      /* ISO-дата релиза «ГГГГ[-ММ[-ДД]]» или NULL */
     char *cover_path;
 };
 
@@ -25,6 +25,7 @@ static void album_item_finalize(GObject *obj) {
     AlbumItem *self = MC_ALBUM_ITEM(obj);
     g_free(self->album);
     g_free(self->artist);
+    g_free(self->date);
     g_free(self->cover_path);
     G_OBJECT_CLASS(album_item_parent_class)->finalize(obj);
 }
@@ -38,11 +39,11 @@ static void album_item_init(AlbumItem *self) {
 }
 
 static AlbumItem *album_item_new(const char *album, const char *artist,
-                                 guint year, const char *cover_path) {
+                                 const char *date, const char *cover_path) {
     AlbumItem *item = g_object_new(TYPE_ALBUM_ITEM, NULL);
     item->album = g_strdup(album);
     item->artist = g_strdup(artist);
-    item->year = year;
+    item->date = g_strdup(date);
     item->cover_path = g_strdup(cover_path);
     return item;
 }
@@ -50,7 +51,7 @@ static AlbumItem *album_item_new(const char *album, const char *artist,
 static const char *get_item_album(GObject *obj)  { return MC_ALBUM_ITEM(obj)->album; }
 static const char *get_item_artist(GObject *obj) { return MC_ALBUM_ITEM(obj)->artist; }
 static const char *get_item_cover(GObject *obj)  { return MC_ALBUM_ITEM(obj)->cover_path; }
-static guint       get_item_year(GObject *obj)   { return MC_ALBUM_ITEM(obj)->year; }
+static const char *get_item_date(GObject *obj)   { return MC_ALBUM_ITEM(obj)->date; }
 
 struct _AlbumsView {
     Player *player;
@@ -130,7 +131,7 @@ static void rebuild_store(AlbumsView *av) {
 
         AlbumItem *item = g_hash_table_lookup(by_key, key);
         if (!item) {
-            item = album_item_new(t->album, t->album_artist, t->year, t->cover_path);
+            item = album_item_new(t->album, t->album_artist, t->date, t->cover_path);
             g_hash_table_insert(by_key, key, item);
             g_ptr_array_add(new_items, item);
         } else {
@@ -139,8 +140,9 @@ static void rebuild_store(AlbumsView *av) {
                 g_free(item->cover_path);
                 item->cover_path = g_strdup(t->cover_path);
             }
-            if (item->year == 0 && t->year > 0) {
-                item->year = t->year;
+            if ((!item->date || !*item->date) && t->date && *t->date) {
+                g_free(item->date);
+                item->date = g_strdup(t->date);
             }
             g_free(key);
         }
@@ -180,11 +182,11 @@ AlbumsView *albums_view_new(Player *player, AdwOverlaySplitView *split_view, gbo
     MediaBrowserConfig cfg = {
         .title_col_name    = "Альбом",
         .subtitle_col_name = "Исполнитель",
-        .year_col_name     = "Год",
+        .date_col_name     = "Год",
         .get_title         = get_item_album,
         .get_subtitle      = get_item_artist,
         .get_cover_path    = get_item_cover,
-        .get_year          = get_item_year,
+        .get_date          = get_item_date,
         .make_menu         = make_album_menu
     };
 

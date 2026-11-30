@@ -224,11 +224,11 @@ ArtistsView *artists_view_new(Player *player, AdwOverlaySplitView *split_view, g
     MediaBrowserConfig cfg = {
         .title_col_name = "Исполнитель",
         .subtitle_col_name = NULL,
-        .year_col_name = NULL,
+        .date_col_name = NULL,
         .get_title = get_item_name,
         .get_subtitle = NULL,
         .get_cover_path = get_item_cover,
-        .get_year = NULL,
+        .get_date = NULL,
         .make_menu = make_artist_menu,
         .round_covers = TRUE,
     };

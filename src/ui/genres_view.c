@@ -777,15 +777,6 @@ static void build_chips(GenresView *gv) {
 
 /* ================= строки списка треков ================= */
 
-static char *format_duration(guint seconds) {
-    if (seconds == 0) return g_strdup("—");
-    guint h = seconds / 3600;
-    guint m = (seconds % 3600) / 60;
-    guint s = seconds % 60;
-    if (h > 0) return g_strdup_printf("%u:%02u:%02u", h, m, s);
-    return g_strdup_printf("%u:%02u", m, s);
-}
-
 static void row_set_playing(GtkWidget *box, gboolean playing) {
     GtkWidget *title = g_object_get_data(G_OBJECT(box), "title");
     if (!title) return;
@@ -891,7 +882,7 @@ static void populate_track_row(GtkWidget *box, GenreTrackItem *item) {
     gtk_label_set_text(GTK_LABEL(g_object_get_data(G_OBJECT(box), "artist")),
                        (t->artist && *t->artist) ? t->artist
                                                  : (t->album ? t->album : ""));
-    char *dur = format_duration(t->duration);
+    char *dur = ui_format_duration(t->duration);
     gtk_label_set_text(GTK_LABEL(g_object_get_data(G_OBJECT(box), "duration")), dur);
     g_free(dur);
     track_menu_row_set_track(content, t);

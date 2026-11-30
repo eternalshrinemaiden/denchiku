@@ -16,6 +16,10 @@ typedef struct {
     guint track_number;
     guint disc_number;
     char *disc_subtitle;
+    /* Дата релиза в ISO-виде: «ГГГГ», «ГГГГ-ММ» или «ГГГГ-ММ-ДД» (NULL — нет).
+     * Тег может содержать только год, поэтому строку храним целиком, а год
+     * (для быстрых числовых проверок и обратной совместимости) выводим из неё. */
+    char *date;
     guint year;
     char *cover_path;
     guint duration; /* длительность трека в секундах (0 — неизвестна) */
@@ -28,7 +32,7 @@ typedef struct {
 Track *track_new(const char *uri, const char *title, const char *artist,
                  const char *album, const char *album_artist, const char *genre,
                  guint track_number, guint disc_number, const char *disc_subtitle,
-                 guint year, const char *cover_path, guint duration);
+                 const char *date, const char *cover_path, guint duration);
 /* Новая независимая копия трека (счётчик ссылок = 1). Нужна редко: обычно
  * достаточно track_ref() на существующий объект. */
 Track *track_copy(const Track *track);
@@ -49,8 +53,27 @@ char **track_split_artists(const char *artist_tag);
  * (g_strfreev) или NULL, если тег пуст. */
 char **track_split_genres(const char *genre_tag);
 
+/* Сравнение двух ISO-дат релиза (см. поле date). Пустая/неизвестная дата
+ * считается «большей» — при сортировке по возрастанию уходит в конец.
+ * Возвращает <0, 0 или >0. */
+int track_date_compare(const char *a, const char *b);
+
+/* Год из ISO-даты строкой «ГГГГ» (g_free) или NULL, если дата пуста/битая. */
+char *track_date_year(const char *date);
+
+/* Человекочитаемая дата для показа: «2025» для «ГГГГ», «октябрь 2025» для
+ * «ГГГГ-ММ», «25 октября 2025» для «ГГГГ-ММ-ДД». Возвращает новую строку
+ * (g_free) или NULL, если даты нет. */
+char *track_date_display(const char *date);
+
 /* Заглушка альбома, которую подставляет сканер, когда тег альбома отсутствует. */
 #define TRACK_UNKNOWN_ALBUM "Неизвестный альбом"
+
+/* Ключ идентичности альбома «название + album_artist» единым способом для всех,
+ * кто помечает альбомы (любимое, индекс «альбом→треки», кэш страниц). Возвращает
+ * новую строку (g_free). Единый ключ исключает расхождение пометок, если один
+ * из вызывающих изменит формат. */
+char *track_album_key(const char *album, const char *album_artist);
 
 /* «Сингл» — трек без альбома: тег пуст либо подставлена заглушка
  * TRACK_UNKNOWN_ALBUM. */

@@ -9,8 +9,10 @@
 
 /* Версия схемы кэша. Меняем при несовместимом изменении сохраняемых данных —
  * тогда один раз перечитываем медиатеку, чтобы старые записи не «залипли».
- * v2: обложки стали per-track (файл по хешу картинки), а не per-album. */
-#define CACHE_VERSION 2
+ * v2: обложки стали per-track (файл по хешу картинки), а не per-album.
+ * v3: дата релиза хранится строкой (date) — «ГГГГ», «ГГГГ-ММ» или «ГГГГ-ММ-ДД»,
+ *     а не только годом. */
+#define CACHE_VERSION 3
 
 static char *get_cache_filepath(void) {
     char *dir = g_build_filename(g_get_user_cache_dir(), "denchiku", NULL);
@@ -83,6 +85,7 @@ static void track_append_ini(GString *out, const Track *t) {
     g_string_append_printf(out, "track_number=%u\n", t->track_number);
     g_string_append_printf(out, "disc_number=%u\n", t->disc_number);
     g_string_append_printf(out, "year=%u\n", t->year);
+    ini_append_str(out, "date", t->date);
     g_string_append_printf(out, "duration=%u\n", t->duration);
     ini_append_str(out, "cover_path", t->cover_path);
     ini_append_str(out, "disc_subtitle", t->disc_subtitle);
@@ -115,6 +118,7 @@ static Track *track_from_group(GKeyFile *kf, const char *group) {
     int duration_val   = g_key_file_get_integer(kf, group, "duration", NULL);
     char *cover_path   = g_key_file_get_string(kf, group, "cover_path", NULL);
     char *disc_subtitle = g_key_file_get_string(kf, group, "disc_subtitle", NULL);
+    char *date         = g_key_file_get_string(kf, group, "date", NULL);
 
     if (cover_path && !*cover_path) {
         g_free(cover_path);
@@ -124,14 +128,19 @@ static Track *track_from_group(GKeyFile *kf, const char *group) {
         g_free(disc_subtitle);
         disc_subtitle = NULL;
     }
+    if (date && !*date) {
+        g_free(date);
+        date = NULL;
+    }
+    /* Старые записи хранили только год — восстанавливаем из него дату. */
+    if (!date && year_val > 0) date = g_strdup_printf("%04d", year_val);
 
     guint tn = track_num > 0 ? (guint)track_num : 0;
     guint dn = disc_num > 0 ? (guint)disc_num : 0;
-    guint yr = year_val > 0 ? (guint)year_val : 0;
     guint dur = duration_val > 0 ? (guint)duration_val : 0;
 
     Track *t = track_new(uri, title, artist, album, album_artist, genre,
-                         tn, dn, disc_subtitle, yr, cover_path, dur);
+                         tn, dn, disc_subtitle, date, cover_path, dur);
     t->mtime = g_key_file_get_int64(kf, group, "mtime", NULL);
     t->size  = g_key_file_get_uint64(kf, group, "size", NULL);
 
@@ -143,6 +152,7 @@ static Track *track_from_group(GKeyFile *kf, const char *group) {
     g_free(genre);
     g_free(cover_path);
     g_free(disc_subtitle);
+    g_free(date);
     return t;
 }
 

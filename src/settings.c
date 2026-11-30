@@ -11,6 +11,13 @@ static GRegex *g_regex_genres  = NULL;
 /* Выбранный внешний редактор тегов (идентификатор .desktop или путь). */
 static char *g_tag_editor = NULL;
 
+/* Папки медиатеки (char*): сканируются в поисках музыки. Меняются из главного
+ * потока (окно настроек), но читаются и фоновыми задачами (сканер, watcher,
+ * поиск плейлистов), поэтому доступ к списку защищён мьютексом, а фоновые
+ * потребители берут копию через settings_music_folders_snapshot(). */
+static GPtrArray *g_music_folders = NULL;
+static GMutex g_folders_mutex;
+
 static const char *ARTISTS_SEPARATORS[] = {
     ",", ";", "&", "feat", "ft", "featuring", "vs", "versus", NULL
 };
@@ -31,6 +38,40 @@ static void set_default_separators(TagSplitCategory *c, const char * const *sepa
         g_ptr_array_add(c->separators, g_strdup(separators[i]));
 }
 
+/* Папка «Музыка» по умолчанию для текущей платформы. В Linux/Windows это
+ * системный специальный каталог GLib (XDG_MUSIC_DIR; в Windows — известная
+ * папка «Музыка»); в Android — стандартная общая папка на внешнем хранилище. */
+static char *default_music_dir(void) {
+#ifdef __ANDROID__
+    const char *external = g_getenv("EXTERNAL_STORAGE");
+    if (external && *external)
+        return g_build_filename(external, "Music", NULL);
+    return g_strdup("/storage/emulated/0/Music");
+#else
+    const char *dir = g_get_user_special_dir(G_USER_DIRECTORY_MUSIC);
+    if (dir) return g_strdup(dir);
+#ifdef G_OS_WIN32
+    return g_build_filename(g_get_home_dir(), "Music", NULL);
+#else
+    return g_strdup(g_get_home_dir());
+#endif
+#endif
+}
+
+/* Нормализует путь папки: обрезает пробелы и завершающие слэши. Возвращает
+ * NULL для пустой строки. Владеет вызывающий. */
+static char *normalize_folder(const char *path) {
+    if (!path) return NULL;
+    char *p = g_strstrip(g_strdup(path));
+    gsize len = strlen(p);
+    while (len > 1 && p[len - 1] == '/') p[--len] = '\0';
+    if (!*p) {
+        g_free(p);
+        return NULL;
+    }
+    return p;
+}
+
 static void set_defaults(void) {
     g_settings.artists.enabled    = TRUE;
     g_settings.artists.separators = g_ptr_array_new_with_free_func(g_free);
@@ -41,6 +82,12 @@ static void set_defaults(void) {
     set_default_separators(&g_settings.genres, GENRES_SEPARATORS);
 
     if (!g_tag_editor) g_tag_editor = g_strdup("");
+
+    if (!g_music_folders) {
+        g_music_folders = g_ptr_array_new_with_free_func(g_free);
+        char *dir = default_music_dir();
+        if (dir) g_ptr_array_add(g_music_folders, dir);
+    }
 }
 
 static TagSplitCategory *category_for(gboolean artists) {
@@ -130,8 +177,28 @@ static void load_separators(GKeyFile *kf, const char *key, TagSplitCategory *c) 
     g_strfreev(list);
 }
 
+/* Загружает список папок. Флаг folders_set присутствует всегда после первого
+ * сохранения; наличие списка или флага отличает «пользователь настроил» от
+ * «ключей ещё нет — оставляем значения по умолчанию». */
+static void load_folders(GKeyFile *kf) {
+    gboolean has_set = g_key_file_get_boolean(kf, "library", "folders_set", NULL);
+    gsize n = 0;
+    char **list = g_key_file_get_string_list(kf, "library", "folders", &n, NULL);
+    if (!has_set && !list) return; /* ключей нет — значения по умолчанию */
+
+    g_mutex_lock(&g_folders_mutex);
+    g_ptr_array_set_size(g_music_folders, 0);
+    for (gsize i = 0; i < n; i++) {
+        char *folder = normalize_folder(list[i]);
+        if (folder) g_ptr_array_add(g_music_folders, folder);
+    }
+    g_mutex_unlock(&g_folders_mutex);
+    g_strfreev(list);
+}
+
 void settings_load(void) {
     if (!g_initialized) {
+        g_mutex_init(&g_folders_mutex);
         set_defaults();
         g_initialized = TRUE;
     }
@@ -149,6 +216,8 @@ void settings_load(void) {
         char *editor = g_key_file_get_string(kf, "tag_editor", "app", NULL);
         g_free(g_tag_editor);
         g_tag_editor = editor ? editor : g_strdup("");
+
+        load_folders(kf);
     }
     g_key_file_free(kf);
     g_free(path);
@@ -165,6 +234,21 @@ static void save_separators(GKeyFile *kf, const char *key, const TagSplitCategor
     g_free(list);
 }
 
+static void save_folders(GKeyFile *kf) {
+    g_mutex_lock(&g_folders_mutex);
+    guint n = g_music_folders ? g_music_folders->len : 0;
+    const char **list = g_new0(const char *, n + 1);
+    for (guint i = 0; i < n; i++)
+        list[i] = g_ptr_array_index(g_music_folders, i);
+    g_key_file_set_string_list(kf, "library", "folders", list, n);
+    g_free(list);
+    g_mutex_unlock(&g_folders_mutex);
+    /* Пустой список GKeyFile может не сериализовать, поэтому отмечаем факт
+     * настройки отдельным ключом: иначе при пустом списке вернулись бы
+     * значения по умолчанию. */
+    g_key_file_set_boolean(kf, "library", "folders_set", TRUE);
+}
+
 void settings_save(void) {
     if (!g_initialized) return;
 
@@ -174,6 +258,7 @@ void settings_save(void) {
     save_separators(kf, "artists_separators", &g_settings.artists);
     save_separators(kf, "genres_separators", &g_settings.genres);
     g_key_file_set_string(kf, "tag_editor", "app", g_tag_editor ? g_tag_editor : "");
+    save_folders(kf);
 
     char *path = settings_filepath();
     g_key_file_save_to_file(kf, path, NULL);
@@ -225,4 +310,53 @@ void settings_set_tag_editor(const char *editor) {
     g_free(g_tag_editor);
     g_tag_editor = g_strdup(editor ? editor : "");
     settings_save();
+}
+
+GPtrArray *settings_music_folders(void) {
+    if (!g_initialized) settings_load();
+    return g_music_folders;
+}
+
+char **settings_music_folders_snapshot(void) {
+    if (!g_initialized) settings_load();
+    g_mutex_lock(&g_folders_mutex);
+    guint n = g_music_folders->len;
+    char **out = g_new0(char *, n + 1);
+    for (guint i = 0; i < n; i++)
+        out[i] = g_strdup(g_ptr_array_index(g_music_folders, i));
+    g_mutex_unlock(&g_folders_mutex);
+    return out;
+}
+
+void settings_add_music_folder(const char *path) {
+    if (!g_initialized) settings_load();
+    char *folder = normalize_folder(path);
+    if (!folder) return;
+
+    g_mutex_lock(&g_folders_mutex);
+    for (guint i = 0; i < g_music_folders->len; i++) {
+        if (g_strcmp0(g_ptr_array_index(g_music_folders, i), folder) == 0) {
+            g_mutex_unlock(&g_folders_mutex);
+            g_free(folder);
+            return;
+        }
+    }
+    g_ptr_array_add(g_music_folders, folder);
+    g_mutex_unlock(&g_folders_mutex);
+}
+
+void settings_remove_music_folder(const char *path) {
+    if (!g_initialized) settings_load();
+    char *folder = normalize_folder(path);
+    if (!folder) return;
+
+    g_mutex_lock(&g_folders_mutex);
+    for (guint i = 0; i < g_music_folders->len; i++) {
+        if (g_strcmp0(g_ptr_array_index(g_music_folders, i), folder) == 0) {
+            g_ptr_array_remove_index(g_music_folders, i);
+            break;
+        }
+    }
+    g_mutex_unlock(&g_folders_mutex);
+    g_free(folder);
 }

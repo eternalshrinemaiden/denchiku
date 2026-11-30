@@ -26,13 +26,15 @@ struct _Watcher {
     GMutex      monitors_lock;
     GHashTable *pending;       /* char* URI -> NULL (множество на разбор) */
     GMutex      pending_lock;
+    GHashTable *roots;         /* char* путь -> NULL (текущие корни медиатеки) */
+    GMutex      roots_lock;
     GThreadPool *pool;
-    char *root;
     WatcherChangedFunc changed_cb;
     gpointer changed_ud;
     gint parse_scheduled;      /* atomic: источник дебаунса уже поставлен */
     gint deliver_queued;       /* atomic: доставка в UI уже поставлена */
-    gboolean started;
+    guint parse_source_id;     /* id источника дебаунса (главный поток) */
+    guint deliver_source_id;   /* id источника доставки (главный поток) */
 };
 
 static void push_dir_task(Watcher *w, const char *path);
@@ -65,6 +67,31 @@ static gboolean audio_path_ok(const char *path) {
     return scanner_is_audio_file(base);
 }
 
+/* Лежит ли путь в одной из отслеживаемых сейчас папок. Фоновые задачи (обход
+ * каталогов, разбор файлов) выполняются с задержкой, поэтому корень мог быть
+ * уже удалён из списка — тогда работу по нему нужно пропустить, иначе удалённая
+ * папка снова попадёт под слежение или в кэш. */
+static gboolean under_roots_locked(Watcher *w, const char *path) {
+    GHashTableIter it;
+    gpointer key, value;
+    g_hash_table_iter_init(&it, w->roots);
+    while (g_hash_table_iter_next(&it, &key, &value)) {
+        const char *root = key;
+        gsize rlen = strlen(root);
+        if (strcmp(path, root) == 0 ||
+            (strncmp(path, root, rlen) == 0 && path[rlen] == '/'))
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static gboolean under_roots(Watcher *w, const char *path) {
+    g_mutex_lock(&w->roots_lock);
+    gboolean result = under_roots_locked(w, path);
+    g_mutex_unlock(&w->roots_lock);
+    return result;
+}
+
 static gboolean query_meta(const char *path, gint64 *mtime, guint64 *size) {
     GFile *file = g_file_new_for_path(path);
     GFileInfo *info = g_file_query_info(file,
@@ -95,6 +122,7 @@ static GstDiscoverer *worker_discoverer(void) {
 
 static gboolean deliver_idle_cb(gpointer data) {
     Watcher *w = data;
+    w->deliver_source_id = 0;
     g_atomic_int_set(&w->deliver_queued, 0);
     if (w->changed_cb) {
         GPtrArray *snap = cache_snapshot_tracks();
@@ -107,13 +135,15 @@ static gboolean deliver_idle_cb(gpointer data) {
 /* Единый батч-сигнал: сколько бы файлов ни изменилось, UI обновится один раз. */
 static void watcher_queue_deliver(Watcher *w) {
     if (g_atomic_int_compare_and_exchange(&w->deliver_queued, 0, 1))
-        g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, deliver_idle_cb, w, NULL);
+        w->deliver_source_id =
+            g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, deliver_idle_cb, w, NULL);
 }
 
 /* ===== дебаунс файловых событий ===== */
 
 static gboolean parse_timeout_cb(gpointer data) {
     Watcher *w = data;
+    w->parse_source_id = 0;
     g_atomic_int_set(&w->parse_scheduled, 0);
 
     GPtrArray *uris = g_ptr_array_new_with_free_func(g_free);
@@ -141,7 +171,7 @@ static void schedule_parse(Watcher *w) {
     if (!g_atomic_int_compare_and_exchange(&w->parse_scheduled, 0, 1)) return;
     GSource *src = g_timeout_source_new(PARSE_DEBOUNCE_MS);
     g_source_set_callback(src, parse_timeout_cb, w, NULL);
-    g_source_attach(src, g_main_context_default());
+    w->parse_source_id = g_source_attach(src, g_main_context_default());
     g_source_unref(src);
 }
 
@@ -164,6 +194,9 @@ static void on_monitor_changed(GFileMonitor *monitor, GFile *file, GFile *other_
                                GFileMonitorEvent event, gpointer user_data);
 
 static void add_monitor(Watcher *w, const char *path) {
+    /* Папка могла быть удалена из списка, пока её обход стоял в очереди. */
+    if (!under_roots(w, path)) return;
+
     g_mutex_lock(&w->monitors_lock);
     if (g_hash_table_contains(w->monitors, path)) {
         g_mutex_unlock(&w->monitors_lock);
@@ -238,6 +271,10 @@ static void process_file(Watcher *w, const char *uri) {
     char *path = g_file_get_path(file);
     g_object_unref(file);
     if (!path) return;
+    if (!under_roots(w, path)) {
+        g_free(path); /* папка больше не в медиатеке — не кэшируем */
+        return;
+    }
     if (size == 0) {
         g_free(path); /* файл ещё дописывается — дожмём позже */
         return;
@@ -262,6 +299,9 @@ static void process_file(Watcher *w, const char *uri) {
 }
 
 static void process_dir(Watcher *w, const char *path) {
+    /* Папка могла быть удалена из медиатеки, пока обход стоял в очереди. */
+    if (!under_roots(w, path)) return;
+
     add_monitor(w, path); /* сама папка тоже под наблюдением */
 
     GDir *dir = g_dir_open(path, 0, NULL);
@@ -397,8 +437,10 @@ Watcher *watcher_new(void) {
     Watcher *w = g_new0(Watcher, 1);
     w->monitors = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_object_unref);
     w->pending  = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    w->roots    = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     g_mutex_init(&w->monitors_lock);
     g_mutex_init(&w->pending_lock);
+    g_mutex_init(&w->roots_lock);
 
     guint n = g_get_num_processors();
     if (n < 2) n = 2;
@@ -413,16 +455,78 @@ void watcher_set_changed_cb(Watcher *w, WatcherChangedFunc cb, gpointer user_dat
     w->changed_ud = user_data;
 }
 
-void watcher_start(Watcher *w, const char *root) {
-    if (!w || w->started || !root) return;
-    w->started = TRUE;
-    w->root = g_strdup(root);
-    push_dir_task(w, root); /* начальный рекурсивный обход — в фоне */
+/* TRUE, если path совпадает с одним из roots или лежит внутри него. Служит для
+ * поиска оставшихся корней, вложенных в снятый. */
+static gboolean path_under_any(const char *path, GPtrArray *roots) {
+    for (guint i = 0; i < roots->len; i++) {
+        const char *r = g_ptr_array_index(roots, i);
+        gsize rlen = strlen(r);
+        if (strcmp(path, r) == 0 ||
+            (strncmp(path, r, rlen) == 0 && path[rlen] == '/'))
+            return TRUE;
+    }
+    return FALSE;
+}
+
+/* Приводит набор отслеживаемых корней к folders. Новые корни начинают
+ * обходиться в фоне, снятые — теряют мониторы и больше не обрабатываются
+ * фоновыми задачами (см. under_roots). Watcher не пересоздаётся, поэтому нет
+ * блокирующего ожидания потока в главном потоке. */
+void watcher_set_roots(Watcher *w, GPtrArray *folders) {
+    if (!w) return;
+
+    GPtrArray *removed = g_ptr_array_new_with_free_func(g_free);
+    GPtrArray *added   = g_ptr_array_new_with_free_func(g_free);
+
+    g_mutex_lock(&w->roots_lock);
+    GHashTableIter it;
+    gpointer key, value;
+    g_hash_table_iter_init(&it, w->roots);
+    while (g_hash_table_iter_next(&it, &key, &value)) {
+        const char *root = key;
+        gboolean keep = FALSE;
+        for (guint i = 0; folders && i < folders->len; i++) {
+            if (g_strcmp0(g_ptr_array_index(folders, i), root) == 0) { keep = TRUE; break; }
+        }
+        if (!keep) g_ptr_array_add(removed, g_strdup(root));
+    }
+    for (guint i = 0; i < removed->len; i++)
+        g_hash_table_remove(w->roots, g_ptr_array_index(removed, i));
+
+    for (guint i = 0; folders && i < folders->len; i++) {
+        const char *root = g_ptr_array_index(folders, i);
+        if (!g_hash_table_contains(w->roots, root)) {
+            g_hash_table_add(w->roots, g_strdup(root));
+            g_ptr_array_add(added, g_strdup(root));
+        }
+    }
+    g_mutex_unlock(&w->roots_lock);
+
+    for (guint i = 0; i < removed->len; i++)
+        remove_monitors_under(w, g_ptr_array_index(removed, i));
+
+    /* Снятый корень мог быть родителем оставшегося (вложенные папки медиатеки):
+     * тогда remove_monitors_under снял и мониторы оставшегося. Возвращаем слежение
+     * повторным обходом, иначе вложенная папка перестала бы отслеживаться. */
+    for (guint i = 0; folders && i < folders->len; i++) {
+        const char *root = g_ptr_array_index(folders, i);
+        if (path_under_any(root, removed)) push_dir_task(w, root);
+    }
+
+    for (guint i = 0; i < added->len; i++)
+        push_dir_task(w, g_ptr_array_index(added, i));
+
+    g_ptr_array_unref(removed);
+    g_ptr_array_unref(added);
 }
 
 void watcher_free(Watcher *w) {
     if (!w) return;
     if (w->pool) {
+        /* Дожидаемся завершения фоновых задач: после этого новые источники
+         * (дебаунс/доставка) из рабочих потоков уже не появятся, и оставшиеся
+         * можно безопасно снять с главного контекста. Вызывается только при
+         * завершении приложения. */
         g_thread_pool_free(w->pool, TRUE, TRUE);
         w->pool = NULL;
     }
@@ -433,10 +537,16 @@ void watcher_free(Watcher *w) {
     while (g_hash_table_iter_next(&it, &key, &value))
         g_file_monitor_cancel(G_FILE_MONITOR(value));
 
+    /* Снимаем отложенные источники, иначе их колбэк обратится к уже
+     * освобождённому watcher'у. */
+    if (w->parse_source_id) g_source_remove(w->parse_source_id);
+    if (w->deliver_source_id) g_source_remove(w->deliver_source_id);
+
     g_hash_table_destroy(w->monitors);
     g_hash_table_destroy(w->pending);
+    g_hash_table_destroy(w->roots);
     g_mutex_clear(&w->monitors_lock);
     g_mutex_clear(&w->pending_lock);
-    g_free(w->root);
+    g_mutex_clear(&w->roots_lock);
     g_free(w);
 }

@@ -1,4 +1,5 @@
 #include "favorites.h"
+#include "track.h"
 
 #include <glib/gstdio.h>
 #include <string.h>
@@ -26,8 +27,7 @@ static char *favorites_filepath(void) {
 }
 
 static char *album_key(const char *album, const char *album_artist) {
-    return g_strdup_printf("%s\x1f%s", album ? album : "",
-                           album_artist ? album_artist : "");
+    return track_album_key(album, album_artist);
 }
 
 static void favorites_load(void) {

@@ -28,3 +28,8 @@ AdwNavigationPage *album_detail_page_create(Player *player,
                                             const char *album_name,
                                             const char *album_artist,
                                             GtkListBox **out_track_list);
+
+/* Сбрасывает кэш построенных страниц альбома. Вызывается при обновлении
+ * медиатеки и смене tag-splitting: иначе переиспользованная страница показала бы
+ * устаревший состав треков и секции «другие альбомы». */
+void album_detail_page_cache_clear(void);

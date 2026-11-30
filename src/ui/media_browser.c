@@ -1,4 +1,5 @@
 #include "media_browser.h"
+#include "track.h"
 #include "ui_helpers.h"
 
 struct _MediaBrowser {
@@ -32,14 +33,8 @@ static int compare_by_field(MediaBrowser *mb, ViewSortField field,
         const char *s1 = mb->cfg.get_subtitle(i1);
         const char *s2 = mb->cfg.get_subtitle(i2);
         res = g_utf8_collate(s1 ? s1 : "", s2 ? s2 : "");
-    } else if (field == VIEW_SORT_YEAR && mb->cfg.get_year) {
-        guint y1 = mb->cfg.get_year(i1);
-        guint y2 = mb->cfg.get_year(i2);
-        if (y1 != y2) {
-            if (y1 == 0) res = 1;
-            else if (y2 == 0) res = -1;
-            else res = (y1 < y2) ? -1 : 1;
-        }
+    } else if (field == VIEW_SORT_YEAR && mb->cfg.get_date) {
+        res = track_date_compare(mb->cfg.get_date(i1), mb->cfg.get_date(i2));
     }
 
     if (res == 0 && mb->cfg.get_title) {
@@ -363,14 +358,11 @@ static void on_col_year_bind(GtkListItemFactory *f, GtkListItem *li, gpointer d)
     MediaBrowser *mb = d;
     GObject *item = gtk_list_item_get_item(li);
     GtkWidget *lbl = card_of_cell(gtk_list_item_get_child(li));
-    guint yr = mb->cfg.get_year(item);
-    if (yr > 0) {
-        char *ys = g_strdup_printf("%u", yr);
-        gtk_label_set_text(GTK_LABEL(lbl), ys);
-        g_free(ys);
-    } else {
-        gtk_label_set_text(GTK_LABEL(lbl), "—");
-    }
+    /* В колонке показываем только год, даже если известна полная дата: столбец
+     * узкий, а полную дату раскрывает страница альбома. */
+    char *yr = track_date_year(mb->cfg.get_date(item));
+    gtk_label_set_text(GTK_LABEL(lbl), yr ? yr : "—");
+    g_free(yr);
     gtk_widget_add_css_class(lbl, "dim-label");
     g_object_set_data(G_OBJECT(lbl), "media-item", item);
 }
@@ -434,11 +426,11 @@ MediaBrowser *media_browser_new(GListStore *store,
         g_object_unref(s_sub);
         gtk_column_view_append_column(mb->col_view, mb->col_sub);
     }
-    if (mb->cfg.get_year && mb->cfg.year_col_name) {
+    if (mb->cfg.get_date && mb->cfg.date_col_name) {
         GtkListItemFactory *f_yr = gtk_signal_list_item_factory_new();
         g_signal_connect(f_yr, "setup", G_CALLBACK(on_col_label_setup), mb);
         g_signal_connect(f_yr, "bind", G_CALLBACK(on_col_year_bind), mb);
-        mb->col_year = gtk_column_view_column_new(mb->cfg.year_col_name, f_yr);
+        mb->col_year = gtk_column_view_column_new(mb->cfg.date_col_name, f_yr);
         gtk_column_view_column_set_fixed_width(mb->col_year, 80);
         GtkSorter *s_yr = GTK_SORTER(gtk_custom_sorter_new(cmp_year, mb, NULL));
         gtk_column_view_column_set_sorter(mb->col_year, s_yr);
