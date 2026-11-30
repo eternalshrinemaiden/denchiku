@@ -2,3 +2,13 @@
 heaptrack.denchiku.835525.zst
 summary.txt
 *.zst
+
+# Android (pixiewood). Паттерны привязаны к корню, иначе `subprojects/`
+# проглотил бы и отслеживаемый build-aux/android/subprojects/.
+/.pixiewood/
+/subprojects/
+/.buildconfig
+/apks/
+/ANDROID_KEY/
+*.apk
+*.idsig

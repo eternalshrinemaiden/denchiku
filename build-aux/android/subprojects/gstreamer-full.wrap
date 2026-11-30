@@ -1,0 +1,5 @@
+[wrap-git]
+directory = gstreamer-full
+url = https://github.com/GStreamer/gstreamer.git
+revision = 3f86e2eb790ce98775e8e37c9e061106d9558e8a
+depth = 1

@@ -1,3 +1,4 @@
+#include "android_permissions.h"
 #include "cache.h"
 #include "player.h"
 #include "settings.h"
@@ -81,6 +82,12 @@ static void on_activate(AdwApplication *app, gpointer user_data) {
 
     /* Первичный скан; после него окно само включает слежение за папками. */
     main_window_start_scan(ctx->window, TRUE);
+
+#ifdef __ANDROID__
+    /* Без этого разрешения сканер не увидит файлы на внешнем хранилище.
+     * Активность к этому моменту уже создана GTK-рантаймом. */
+    denchiku_android_request_audio_permission();
+#endif
 }
 
 #ifdef G_OS_WIN32
