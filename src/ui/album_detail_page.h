@@ -33,3 +33,10 @@ AdwNavigationPage *album_detail_page_create(Player *player,
  * медиатеки и смене tag-splitting: иначе переиспользованная страница показала бы
  * устаревший состав треков и секции «другие альбомы». */
 void album_detail_page_cache_clear(void);
+
+/* Оборачивает верхний вид (toolbar_view) в цветной градиентный фон, построенный
+ * по доминирующему цвету обложки, — тот же приём, что и на странице альбома.
+ * vadj — вертикальная прокрутка содержимого, к которой привязывается градиент
+ * (может быть NULL). Возвращает виджет-обёртку для AdwNavigationPage. */
+GtkWidget *color_page_wrap(GtkWidget *toolbar_view, GtkAdjustment *vadj,
+                           const char *cover_path);

@@ -546,6 +546,19 @@ void ui_detach_cover(GtkWidget *widget) {
         ui_detach_cover(c);
 }
 
+void ui_cover_picture_resize(GtkWidget *pic, const char *cover_path, int size) {
+    if (!pic || !GTK_IS_PICTURE(pic)) return;
+    if (!cover_exists(cover_path)) return;
+    if (size < 1) size = 1;
+
+    /* Снимаем возможный незавершённый запрос под старый размер: иначе его
+     * результат может прийти позже и подменить актуальную (крупную) текстуру.
+     * Затем запрашиваем под новый размер — кэш отдаст готовую текстуру, если она
+     * уже декодировалась. */
+    ui_detach_cover(pic);
+    attach_cover(pic, cover_path, size);
+}
+
 /* Круглая обложка: тот же контейнер, но со скруглением до круга; overflow:hidden
  * у кадра обрезает картинку/заглушку по кругу. */
 static void ensure_round_cover_css(void) {

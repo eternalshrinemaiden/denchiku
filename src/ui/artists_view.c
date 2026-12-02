@@ -47,7 +47,8 @@ static const char *get_item_cover(GObject *obj) { return MC_ARTIST_ITEM(obj)->co
 struct _ArtistsView {
     Player *player;
     GPtrArray *tracks;
-    gboolean liked_only; /* раздел «Любимые артисты» — только помеченные */
+    gboolean liked_only;  /* раздел «Любимые артисты» — только помеченные */
+    gboolean album_only;  /* раздел «Артисты альбомов» — группировка только по album_artist */
 
     AdwNavigationView *nav;
     AdwNavigationPage *root;
@@ -95,8 +96,9 @@ void artists_view_open_artist(ArtistsView *arv, const char *artist) {
     GPtrArray *bucket = arv->index ? g_hash_table_lookup(arv->index, artist) : NULL;
     if (!bucket || bucket->len == 0) return;
 
-    AdwNavigationPage *page = artist_detail_page_create(arv->player, bucket, arv->tracks,
-                                                        artist, on_open_album_for_artist, arv);
+    AdwNavigationPage *page = artist_detail_page_create(arv->nav, arv->player, bucket,
+                                                        arv->tracks, artist,
+                                                        on_open_album_for_artist, arv);
     if (page) adw_navigation_view_push(arv->nav, page);
 }
 
@@ -153,6 +155,7 @@ static void rebuild_store(ArtistsView *arv) {
     if (!arv->tracks) return;
 
     /* Группируем по исполнителям (album_artist и artist, если отличаются).
+     * В разделе «Артисты альбомов» берём только тег album_artist.
      * Один трек попадает в корзину исполнителя не более одного раза. */
     arv->index = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, artist_bucket_free);
     GHashTable *seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
@@ -160,7 +163,7 @@ static void rebuild_store(ArtistsView *arv) {
         Track *t = g_ptr_array_index(arv->tracks, i);
         g_hash_table_remove_all(seen);
         index_tag(arv, t, t->album_artist, seen);
-        if (g_strcmp0(t->artist, t->album_artist) != 0) {
+        if (!arv->album_only && g_strcmp0(t->artist, t->album_artist) != 0) {
             index_tag(arv, t, t->artist, seen);
         }
     }
@@ -214,10 +217,11 @@ static GtkWidget *make_artist_menu(GObject *item, gpointer user_data) {
     return popover;
 }
 
-ArtistsView *artists_view_new(Player *player, AdwOverlaySplitView *split_view, gboolean liked_only) {
+ArtistsView *artists_view_new(Player *player, AdwOverlaySplitView *split_view, ArtistsViewKind kind) {
     ArtistsView *arv = g_new0(ArtistsView, 1);
     arv->player = player;
-    arv->liked_only = liked_only;
+    arv->liked_only = (kind == ARTISTS_VIEW_LIKED);
+    arv->album_only = (kind == ARTISTS_VIEW_ALBUM);
     arv->store = g_list_store_new(TYPE_ARTIST_ITEM);
     arv->controls = view_controls_new(FALSE, on_controls_changed, arv);
 
@@ -245,13 +249,15 @@ ArtistsView *artists_view_new(Player *player, AdwOverlaySplitView *split_view, g
     adw_toolbar_view_set_content(tv, media_browser_get_widget(arv->browser));
 
     AdwNavigationPage *root = adw_navigation_page_new(
-        GTK_WIDGET(tv), liked_only ? "Любимые артисты" : "Исполнители");
+        GTK_WIDGET(tv), arv->liked_only ? "Любимые артисты"
+                           : arv->album_only ? "Артисты альбомов"
+                                             : "Исполнители");
     arv->nav = ADW_NAVIGATION_VIEW(adw_navigation_view_new());
     arv->root = root;
     adw_navigation_view_add(arv->nav, root);
 
     /* В разделе «Любимые» лайк с любой карточки должен перестроить список. */
-    if (liked_only) favorites_add_listener(on_favorites_changed, arv);
+    if (arv->liked_only) favorites_add_listener(on_favorites_changed, arv);
 
     return arv;
 }

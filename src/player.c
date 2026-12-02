@@ -1,4 +1,5 @@
 #include "player.h"
+#include "settings.h"
 #include "stats.h"
 #include "track.h"
 #include <gst/gst.h>
@@ -30,6 +31,13 @@ struct _Player {
      * отдельно, уже на главном потоке. */
     guint gapless_idle_id;
     int   gapless_next;
+
+    /* Зачёт прослушивания: трек считается прослушанным, когда позиция дошла до
+     * заданного процента длительности (см. settings_play_count_percent). До
+     * этого момента статистика не растёт. */
+    guint play_tick_id;
+    char *count_uri;        /* URI трека, ожидающего зачёта (владеет) */
+    gboolean count_done;    /* уже зачтён для текущего запуска */
 
     PlayerStateChangedCb state_changed_cb;
     gpointer state_changed_data;
@@ -131,6 +139,38 @@ static void notify_state_changed(Player *p) {
     }
 }
 
+/* ===== зачёт прослушивания =====
+ * Прослушивание засчитываем не при запуске трека, а когда позиция дошла до
+ * заданного процента длительности. Так случайный пролистываемый трек не
+ * попадает в статистику «популярных». */
+static void begin_play_count(Player *p, Track *t) {
+    g_free(p->count_uri);
+    p->count_uri = (t && t->uri) ? g_strdup(t->uri) : NULL;
+    p->count_done = FALSE;
+}
+
+static void cancel_play_count(Player *p) {
+    g_free(p->count_uri);
+    p->count_uri = NULL;
+    p->count_done = FALSE;
+}
+
+static gboolean on_play_count_tick(gpointer user_data) {
+    Player *p = user_data;
+    if (!p->count_uri || p->count_done || !p->is_playing) return G_SOURCE_CONTINUE;
+
+    gint64 dur = player_get_duration(p);
+    if (dur <= 0) return G_SOURCE_CONTINUE;
+    gint64 pos = player_get_position(p);
+
+    guint percent = settings_play_count_percent();
+    if (pos * 100 >= dur * (gint64)percent) {
+        stats_on_play(p->count_uri);
+        p->count_done = TRUE;
+    }
+    return G_SOURCE_CONTINUE;
+}
+
 static void player_advance(Player *p, gboolean from_eos);
 
 /* Индекс следующего трека в порядке воспроизведения для бесшовного перехода
@@ -162,7 +202,7 @@ static gboolean apply_gapless_next(gpointer user_data) {
     }
     p->is_playing = TRUE;
     Track *t = g_ptr_array_index(p->queue, next);
-    stats_on_play(t->uri);
+    begin_play_count(p, t);
     notify_state_changed(p);
     return G_SOURCE_REMOVE;
 }
@@ -226,6 +266,9 @@ Player *player_new(void) {
         p->bus_watch_id = gst_bus_add_watch(bus, on_bus_message, p);
         gst_object_unref(bus);
     }
+    /* Проверка позиции для зачёта прослушивания (4 раза в секунду — как и
+     * обновление прогресса в плеер-баре). */
+    p->play_tick_id = g_timeout_add(250, on_play_count_tick, p);
     return p;
 }
 
@@ -241,6 +284,11 @@ void player_free(Player *p) {
         g_source_remove(p->gapless_idle_id);
         p->gapless_idle_id = 0;
     }
+    if (p->play_tick_id) {
+        g_source_remove(p->play_tick_id);
+        p->play_tick_id = 0;
+    }
+    g_free(p->count_uri);
     if (p->playbin) {
         gst_element_set_state(p->playbin, GST_STATE_NULL);
         gst_object_unref(p->playbin);
@@ -499,9 +547,13 @@ static void start_track(Player *p, int index, gboolean playing, gboolean count_p
     gst_element_set_state(p->playbin, playing ? GST_STATE_PLAYING : GST_STATE_PAUSED);
     p->is_playing = playing;
 
-    /* Учитываем запуск (а не восстановление на паузе/возобновление) для
-     * статистики прослушиваний, по которой строятся «популярные треки». */
-    if (playing && count_play) stats_on_play(t->uri);
+    /* Запуск нового трека сбрасывает ожидание зачёта; сам зачёт произойдёт,
+     * когда позиция дойдёт до нужного процента (см. on_play_count_tick). */
+    if (playing && count_play) {
+        begin_play_count(p, t);
+    } else {
+        cancel_play_count(p);
+    }
 
     notify_state_changed(p);
 }

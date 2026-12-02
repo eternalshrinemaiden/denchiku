@@ -224,35 +224,35 @@ static void on_style_manager_dark_changed(AdwStyleManager *sm, GParamSpec *pspec
     (void)pspec;
     GtkWidget *page = user_data;
     if (adw_style_manager_get_dark(sm))
-        gtk_widget_remove_css_class(page, "album-light");
+        gtk_widget_remove_css_class(page, "color-light");
     else
-        gtk_widget_add_css_class(page, "album-light");
+        gtk_widget_add_css_class(page, "color-light");
 }
 
 /* Заголовок страницы (шапка с кнопкой «назад» и названием) по умолчанию
  * непрозрачный и перекрывал бы фон. Делаем его (и контейнер AdwToolbarView)
- * прозрачными, чтобы градиент доходил до самого верху. Список треков оставляем
- * карточкой boxed-list — так строки читаются отдельно от цветного фона. */
-static void ensure_album_page_css(void) {
+ * прозрачными, чтобы градиент доходил до самого верху. Списки треков оставляем
+ * карточками boxed-list — так строки читаются отдельно от цветного фона. */
+static void ensure_color_page_css(void) {
     static gboolean loaded = FALSE;
     if (loaded) return;
     loaded = TRUE;
 
     GtkCssProvider *css = gtk_css_provider_new();
     gtk_css_provider_load_from_string(css,
-        ".album-detail headerbar {"
+        ".color-page headerbar {"
         "  background: none;"
         "  box-shadow: none;"
         "}"
-        ".album-detail toolbarview {"
+        ".color-page toolbarview {"
         "  background: none;"
         "}"
         /* В тёмной теме карточка списка полупрозрачная (@card_bg_color = 8%
          * белого), поэтому градиент сквозь неё виден. В светлой теме
          * @card_bg_color — плотный белый, который полностью скрывал градиент;
-         * класс album-light (вешается из кода по AdwStyleManager) делает фон
+         * класс color-light (вешается из кода по AdwStyleManager) делает фон
          * карточки полупрозрачным, чтобы строки лежали на осветлённом градиенте. */
-        ".album-detail.album-light list.boxed-list {"
+        ".color-page.color-light list.boxed-list {"
         "  background-color: color-mix(in srgb, #ffffff 30%, transparent);"
         "}"
         ".album-genre {"
@@ -272,6 +272,46 @@ static void ensure_album_page_css(void) {
                                                GTK_STYLE_PROVIDER(css),
                                                GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
     g_object_unref(css);
+}
+
+/* Общий градиентный фон страницы (см. album_detail_page.h). */
+GtkWidget *color_page_wrap(GtkWidget *toolbar_view, GtkAdjustment *vadj,
+                           const char *cover_path) {
+    GtkWidget *backdrop = album_backdrop_new();
+    GdkRGBA accent;
+    if (cover_path && *cover_path && ui_cover_dominant_color(cover_path, &accent)) {
+        album_backdrop_set_color(MC_ALBUM_BACKDROP(backdrop), &accent);
+    }
+    /* Слабая ссылка на тулбар: по ней фон берёт высоту шапки, чтобы залить её
+     * постоянным цветом. */
+    MC_ALBUM_BACKDROP(backdrop)->toolbar_view = toolbar_view;
+    g_object_add_weak_pointer(G_OBJECT(toolbar_view),
+                              (gpointer *)&MC_ALBUM_BACKDROP(backdrop)->toolbar_view);
+    /* Градиент сдвигается вместе с содержимым: прокрутка тянет цветной фон за
+     * собой, а не оставляет его неподвижным фоном окна. */
+    if (vadj)
+        g_signal_connect(vadj, "value-changed", G_CALLBACK(on_backdrop_scroll), backdrop);
+
+    GtkWidget *page_overlay = gtk_overlay_new();
+    gtk_overlay_set_child(GTK_OVERLAY(page_overlay), backdrop);
+    gtk_widget_set_hexpand(toolbar_view, TRUE);
+    gtk_widget_set_vexpand(toolbar_view, TRUE);
+    gtk_widget_set_halign(toolbar_view, GTK_ALIGN_FILL);
+    gtk_widget_set_valign(toolbar_view, GTK_ALIGN_FILL);
+    gtk_overlay_add_overlay(GTK_OVERLAY(page_overlay), toolbar_view);
+    gtk_widget_add_css_class(page_overlay, "color-page");
+
+    /* Светлый режим помечаем классом; тему берём из AdwStyleManager и следим за
+     * переключением, пока жива страница (g_signal_connect_object сам отключит
+     * обработчик при её уничтожении). */
+    AdwStyleManager *sm = adw_style_manager_get_default();
+    if (!adw_style_manager_get_dark(sm)) {
+        gtk_widget_add_css_class(page_overlay, "color-light");
+    }
+    g_signal_connect_object(sm, "notify::dark",
+                            G_CALLBACK(on_style_manager_dark_changed), page_overlay, 0);
+    ensure_color_page_css();
+    return page_overlay;
 }
 
 /* Русская форма числительного: 1 день / 2 дня / 5 дней. */
@@ -316,6 +356,7 @@ typedef struct {
     GtkWidget *genre_box;
     GtkWidget *play_btn;
     gboolean is_narrow;
+    guint layout_idle_id;
 } AlbumHeroLayout;
 
 static void on_play_all_clicked(GtkButton *btn, gpointer user_data) {
@@ -474,24 +515,14 @@ struct _DenchikuHeroHolder {
 
 G_DEFINE_FINAL_TYPE(DenchikuHeroHolder, denchiku_hero_holder, GTK_TYPE_WIDGET)
 
-/* Раскладку шапки выбираем прямо в измерении: по ширине окна решаем, складывать
- * шапку в столбик или нет, и измеряем уже в нужной ориентации. Тогда один цикл
- * раскладки сразу даёт корректные размеры — без отложенного переключения, которое
- * оставляло кадр со старой ориентацией. Ширину берём у окна, а не у страницы:
- * страница лежит в GtkScrolledWindow с горизонтальной политикой NEVER, который
- * выдаёт содержимому его минимальную ширину, и по собственной ширине шапка
- * «залипала» бы в горизонтальном виде. */
+/* В GTK4 нет сигнала о ресайзе окна, поэтому раскладку переключаем прямо в
+ * allocate — он вызывается только при реальном изменении размера, без опроса
+ * кадров. */
 static void denchiku_hero_holder_measure(GtkWidget *widget, GtkOrientation orientation,
                                       int for_size, int *minimum, int *natural,
                                       int *minimum_baseline, int *natural_baseline) {
     DenchikuHeroHolder *self = DENCHIKU_HERO_HOLDER(widget);
     if (self->child) {
-        if (self->hl) {
-            GtkRoot *root = gtk_widget_get_root(widget);
-            int avail = (root && GTK_IS_WINDOW(root))
-                            ? gtk_widget_get_width(GTK_WIDGET(root)) : 0;
-            if (avail > 0) apply_hero_layout(self->hl, avail < HERO_NARROW_WIDTH);
-        }
         gtk_widget_measure(self->child, orientation, for_size,
                            minimum, natural, minimum_baseline, natural_baseline);
     } else {
@@ -500,13 +531,40 @@ static void denchiku_hero_holder_measure(GtkWidget *widget, GtkOrientation orien
     }
 }
 
+/* Менять ориентацию/порядок нельзя прямо в allocate: вызванный оттуда
+ * gtk_widget_queue_resize() GTK молча игнорирует, и шапка осталась бы
+ * выделенной по размерам прежней ориентации. Поэтому переключаем раскладку
+ * отложенно (в idle), когда раскладка уже завершена. */
+static gboolean hero_apply_idle(gpointer data) {
+    AlbumHeroLayout *hl = data;
+    hl->layout_idle_id = 0;
+    GtkRoot *root = gtk_widget_get_root(hl->hero_box);
+    int avail = (root && GTK_IS_WINDOW(root)) ? gtk_widget_get_width(GTK_WIDGET(root)) : 0;
+    if (avail > 0) apply_hero_layout(hl, avail < HERO_NARROW_WIDTH);
+    return G_SOURCE_REMOVE;
+}
+
 static void hero_layout_free(gpointer data) {
-    g_free(data);
+    AlbumHeroLayout *hl = data;
+    if (hl->layout_idle_id) g_source_remove(hl->layout_idle_id);
+    g_free(hl);
 }
 
 static void denchiku_hero_holder_allocate(GtkWidget *widget, int width, int height, int baseline) {
     DenchikuHeroHolder *self = DENCHIKU_HERO_HOLDER(widget);
     if (!self->child) return;
+    /* Решение принимаем по ширине окна: страница альбома лежит в GtkScrolledWindow
+     * с горизонтальной политикой NEVER, который выдаёт содержимому его
+     * минимальную ширину, поэтому по собственной ширине шапка «залипала» бы в
+     * горизонтальном виде. */
+    GtkRoot *root = gtk_widget_get_root(widget);
+    int avail = (root && GTK_IS_WINDOW(root)) ? gtk_widget_get_width(GTK_WIDGET(root)) : 0;
+    if (avail > 0) {
+        gboolean narrow = avail < HERO_NARROW_WIDTH;
+        if (narrow != self->hl->is_narrow && self->hl->layout_idle_id == 0) {
+            self->hl->layout_idle_id = g_idle_add(hero_apply_idle, self->hl);
+        }
+    }
     gtk_widget_allocate(self->child, width, height, baseline, NULL);
 }
 
@@ -1155,40 +1213,11 @@ AdwNavigationPage *album_detail_page_create(Player *player,
 
     /* Цветной градиент из обложки кладём под всю страницу, поэтому он закрашивает
      * и область заголовка. Заголовок делаем прозрачным через CSS
-     * (см. ensure_album_page_css). */
-    GtkWidget *backdrop = album_backdrop_new();
-    GdkRGBA accent;
-    if (ui_cover_dominant_color(first->cover_path, &accent)) {
-        album_backdrop_set_color(MC_ALBUM_BACKDROP(backdrop), &accent);
-    }
-    /* Слабая ссылка на тулбар: по ней фон берёт высоту шапки, чтобы залить её
-     * постоянным цветом. */
-    MC_ALBUM_BACKDROP(backdrop)->toolbar_view = GTK_WIDGET(tv);
-    g_object_add_weak_pointer(G_OBJECT(tv),
-                              (gpointer *)&MC_ALBUM_BACKDROP(backdrop)->toolbar_view);
-    /* Градиент сдвигается вместе с содержимым: прокрутка списка треков тянет
-     * цветной фон за собой, а не оставляет его неподвижным фоном окна. */
-    g_signal_connect(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(outer_scroll)),
-                     "value-changed", G_CALLBACK(on_backdrop_scroll), backdrop);
-
-    GtkWidget *page_overlay = gtk_overlay_new();
-    gtk_overlay_set_child(GTK_OVERLAY(page_overlay), backdrop);
-    gtk_widget_set_hexpand(GTK_WIDGET(tv), TRUE);
-    gtk_widget_set_vexpand(GTK_WIDGET(tv), TRUE);
-    gtk_widget_set_halign(GTK_WIDGET(tv), GTK_ALIGN_FILL);
-    gtk_widget_set_valign(GTK_WIDGET(tv), GTK_ALIGN_FILL);
-    gtk_overlay_add_overlay(GTK_OVERLAY(page_overlay), GTK_WIDGET(tv));
-    gtk_widget_add_css_class(page_overlay, "album-detail");
-    /* Светлый режим помечаем классом; тему берём из AdwStyleManager и следим за
-     * переключением, пока жива страница (g_signal_connect_object сам отключит
-     * обработчик при её уничтожении). */
-    AdwStyleManager *sm = adw_style_manager_get_default();
-    if (!adw_style_manager_get_dark(sm)) {
-        gtk_widget_add_css_class(page_overlay, "album-light");
-    }
-    g_signal_connect_object(sm, "notify::dark",
-                            G_CALLBACK(on_style_manager_dark_changed), page_overlay, 0);
-    ensure_album_page_css();
+     * (см. ensure_color_page_css). */
+    GtkWidget *page_overlay = color_page_wrap(
+        GTK_WIDGET(tv),
+        gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(outer_scroll)),
+        first->cover_path);
 
     AdwNavigationPage *page = adw_navigation_page_new(page_overlay, album_name);
     /* Регистрируем список треков для подсветки играющего: если страницу открыл

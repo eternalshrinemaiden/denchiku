@@ -34,6 +34,10 @@ struct _PlayerBar {
 
     GtkWidget *cover_box;
     char *cover_path;
+    int cover_decode_size;    /* FULLSCREEN: размер декодирования обложки в CSS-
+                               * пикселях; подгоняется под размер окна (0 — ещё
+                               * не задан, обложка будет перезапрошена) */
+    guint cover_idle_id;      /* отложенный перезапрос обложки под новый размер */
     GtkLabel *title_label;
     GtkLabel *artist_label;
     GtkWidget *title_menu_btn; /* BAR: меню трека справа от названия */
@@ -101,6 +105,39 @@ static gboolean player_bar_mode_idle(gpointer data) {
  * брейкпоинта в window's allocate) немедленный queue_resize игнорируется. */
 static void player_bar_schedule_mode(PlayerBar *pb) {
     if (pb->mode_idle_id == 0) pb->mode_idle_id = g_idle_add(player_bar_mode_idle, pb);
+}
+
+/* Обложка развёрнутого плеера растягивается на всю выделенную область, поэтому
+ * фиксированный размер декодирования (256px) на большом окне мылится. Подгоняем
+ * запрос под фактическую область, округляя сторону вверх до шага: это ограничивает
+ * число передекодирований при перетаскивании окна и записей в кэше обложек. */
+#define FULL_COVER_DECODE_STEP 64
+
+static gboolean player_bar_cover_size_idle(gpointer data) {
+    PlayerBar *pb = data;
+    pb->cover_idle_id = 0;
+
+    if (pb->variant != PLAYER_BAR_VARIANT_FULLSCREEN || !pb->cover_box) return G_SOURCE_REMOVE;
+
+    int w = gtk_widget_get_width(pb->cover_box);
+    int h = gtk_widget_get_height(pb->cover_box);
+    int side = MIN(w, h);   /* обложка квадратная (content-fit CONTAIN) */
+    if (side <= 0) return G_SOURCE_REMOVE;
+
+    int size = (side + FULL_COVER_DECODE_STEP - 1) / FULL_COVER_DECODE_STEP * FULL_COVER_DECODE_STEP;
+    if (size == pb->cover_decode_size) return G_SOURCE_REMOVE;
+
+    GtkWidget *pic = gtk_widget_get_first_child(pb->cover_box);
+    if (!pic || !GTK_IS_PICTURE(pic) || !pb->cover_path || !*pb->cover_path) return G_SOURCE_REMOVE;
+
+    pb->cover_decode_size = size;
+    ui_cover_picture_resize(pic, pb->cover_path, size);
+    return G_SOURCE_REMOVE;
+}
+
+static void player_bar_schedule_cover_size(PlayerBar *pb) {
+    if (pb->variant != PLAYER_BAR_VARIANT_FULLSCREEN) return;
+    if (pb->cover_idle_id == 0) pb->cover_idle_id = g_idle_add(player_bar_cover_size_idle, pb);
 }
 
 /* Корневой контейнер бара. GtkWidget в GTK4 вызывает size_allocate только
@@ -233,6 +270,9 @@ static void denchiku_player_bar_root_allocate(GtkWidget *widget, int width, int 
         gtk_widget_allocate(self->content, w, h, baseline, transform);
     } else {
         gtk_widget_allocate(self->content, width, height, baseline, NULL);
+        /* Дети (включая обложку) уже выделены — можно подогнать размер её
+         * декодирования под фактическую область (см. player_bar_cover_size_idle). */
+        if (self->bar) player_bar_schedule_cover_size(self->bar);
     }
 }
 
@@ -602,32 +642,17 @@ static GtkWidget *build_bar_content(PlayerBar *pb) {
     gtk_widget_set_valign(pb->cover_box, GTK_ALIGN_CENTER);
     gtk_box_append(GTK_BOX(pb->info_box), pb->cover_box);
 
+    /* Название и исполнитель — друг под другом; сердечко и меню трека стоят на
+     * той же строке справа от этого блока, поэтому входят в info_box, а не в
+     * строку названия. */
     GtkWidget *text = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
     gtk_widget_set_valign(text, GTK_ALIGN_CENTER);
     gtk_widget_set_hexpand(text, TRUE);
-
-    GtkWidget *    title_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    gtk_widget_set_hexpand(title_row, TRUE);
 
     pb->title_label = GTK_LABEL(gtk_label_new(""));
     gtk_widget_set_hexpand(GTK_WIDGET(pb->title_label), TRUE);
     gtk_label_set_xalign(pb->title_label, 0.0);
     gtk_label_set_ellipsize(pb->title_label, PANGO_ELLIPSIZE_END);
-
-    /* Кнопка меню трека сразу справа от названия. Меню строится лениво по
-     * текущему треку и пересобирается при каждом открытии. */
-    pb->title_menu_btn = track_menu_button_new();
-    gtk_widget_set_visible(pb->title_menu_btn, FALSE);
-    gtk_menu_button_set_create_popup_func(GTK_MENU_BUTTON(pb->title_menu_btn),
-                                          create_playerbar_popup, pb, NULL);
-
-    /* Сердечко слева от кнопки меню. */
-    pb->favorite_btn = track_favorite_button_new(NULL);
-    gtk_widget_set_visible(pb->favorite_btn, FALSE);
-
-    gtk_box_append(GTK_BOX(title_row), GTK_WIDGET(pb->title_label));
-    gtk_box_append(GTK_BOX(title_row), pb->favorite_btn);
-    gtk_box_append(GTK_BOX(title_row), pb->title_menu_btn);
 
     pb->artist_label = GTK_LABEL(gtk_label_new(""));
     gtk_widget_add_css_class(GTK_WIDGET(pb->artist_label), "dim-label");
@@ -636,9 +661,26 @@ static GtkWidget *build_bar_content(PlayerBar *pb) {
     gtk_label_set_xalign(pb->artist_label, 0.0);
     gtk_label_set_ellipsize(pb->artist_label, PANGO_ELLIPSIZE_END);
 
-    gtk_box_append(GTK_BOX(text), title_row);
+    gtk_box_append(GTK_BOX(text), GTK_WIDGET(pb->title_label));
     gtk_box_append(GTK_BOX(text), GTK_WIDGET(pb->artist_label));
     gtk_box_append(GTK_BOX(pb->info_box), text);
+
+    /* Кнопка меню трека на одной строке с названием и исполнителем. Меню
+     * строится лениво по текущему треку и пересобирается при каждом открытии. */
+    pb->title_menu_btn = track_menu_button_new();
+    gtk_widget_set_visible(pb->title_menu_btn, FALSE);
+    gtk_menu_button_set_create_popup_func(GTK_MENU_BUTTON(pb->title_menu_btn),
+                                          create_playerbar_popup, pb, NULL);
+
+    /* Сердечко слева от кнопки меню, на той же строке. */
+    pb->favorite_btn = track_favorite_button_new(NULL);
+    gtk_widget_set_visible(pb->favorite_btn, FALSE);
+
+    GtkWidget *actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    gtk_widget_set_valign(actions, GTK_ALIGN_CENTER);
+    gtk_box_append(GTK_BOX(actions), pb->favorite_btn);
+    gtk_box_append(GTK_BOX(actions), pb->title_menu_btn);
+    gtk_box_append(GTK_BOX(pb->info_box), actions);
 
     /* Правый клик и долгое нажатие по данным трека открывают то же меню. */
     track_menu_add_triggers(pb->info_box, pb->title_menu_btn);
@@ -691,25 +733,36 @@ static GtkWidget *build_fullscreen_content(PlayerBar *pb) {
     gtk_widget_set_vexpand(pb->cover_box, TRUE);
     gtk_box_append(GTK_BOX(playing), pb->cover_box);
 
+    /* Название и исполнитель — друг под другом, а сердечко и меню трека — на
+     * одной строке с ними справа; вся группа центрируется по горизонтали. */
+    GtkWidget *meta_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+    gtk_widget_set_halign(meta_row, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(meta_row, GTK_ALIGN_CENTER);
+    /* Небольшой отступ между обложкой и названием трека. */
+    gtk_widget_set_margin_top(meta_row, 12);
+
+    GtkWidget *text = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+    gtk_widget_set_valign(text, GTK_ALIGN_CENTER);
+
     pb->title_label = GTK_LABEL(gtk_label_new(""));
     gtk_widget_add_css_class(GTK_WIDGET(pb->title_label), "title-3");
     gtk_label_set_xalign(pb->title_label, 0.5);
     gtk_label_set_justify(pb->title_label, GTK_JUSTIFY_CENTER);
     gtk_label_set_ellipsize(pb->title_label, PANGO_ELLIPSIZE_END);
     gtk_label_set_lines(pb->title_label, 2);
-    /* Небольшой отступ между обложкой и названием трека. */
-    gtk_widget_set_margin_top(GTK_WIDGET(pb->title_label), 12);
-    gtk_box_append(GTK_BOX(playing), GTK_WIDGET(pb->title_label));
+    gtk_box_append(GTK_BOX(text), GTK_WIDGET(pb->title_label));
 
     pb->artist_label = GTK_LABEL(gtk_label_new(""));
     gtk_widget_add_css_class(GTK_WIDGET(pb->artist_label), "dim-label");
     gtk_label_set_xalign(pb->artist_label, 0.5);
     gtk_label_set_ellipsize(pb->artist_label, PANGO_ELLIPSIZE_END);
-    gtk_box_append(GTK_BOX(playing), GTK_WIDGET(pb->artist_label));
+    gtk_box_append(GTK_BOX(text), GTK_WIDGET(pb->artist_label));
 
-    /* Кнопки «сердечко» и «меню трека» — под исполнителем, по центру. */
+    gtk_box_append(GTK_BOX(meta_row), text);
+
+    /* Кнопки «сердечко» и «меню трека» — на одной строке с названием и
+     * исполнителем, вертикально по центру блока. */
     GtkWidget *actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    gtk_widget_set_halign(actions, GTK_ALIGN_CENTER);
     gtk_widget_set_valign(actions, GTK_ALIGN_CENTER);
 
     pb->favorite_btn = track_favorite_button_new(NULL);
@@ -722,7 +775,9 @@ static GtkWidget *build_fullscreen_content(PlayerBar *pb) {
 
     gtk_box_append(GTK_BOX(actions), pb->favorite_btn);
     gtk_box_append(GTK_BOX(actions), pb->title_menu_btn);
-    gtk_box_append(GTK_BOX(playing), actions);
+    gtk_box_append(GTK_BOX(meta_row), actions);
+
+    gtk_box_append(GTK_BOX(playing), meta_row);
 
     GtkWidget *seek = build_seek_row(pb);
     gtk_box_append(GTK_BOX(playing), seek);
@@ -787,6 +842,13 @@ static void set_cover(PlayerBar *pb, const char *path) {
         ? ui_create_cover_picture(path, FULL_COVER_SIZE)
         : ui_create_cover_widget(path, COVER_SIZE);
     gtk_box_append(GTK_BOX(pb->cover_box), cover);
+
+    /* Смена трека не меняет раскладку, поэтому allocate не сработает: явно
+     * перезапрашиваем обложку под уже выделенную область развёрнутого плеера. */
+    if (pb->variant == PLAYER_BAR_VARIANT_FULLSCREEN) {
+        pb->cover_decode_size = 0;
+        player_bar_schedule_cover_size(pb);
+    }
 
     /* Обновляем размытый фон на основе новой обложки. */
     DenchikuPlayerBarRoot *root = DENCHIKU_PLAYER_BAR_ROOT(pb->widget);
@@ -950,6 +1012,9 @@ void player_bar_free(PlayerBar *pb) {
     }
     if (pb->mode_idle_id > 0) {
         g_source_remove(pb->mode_idle_id);
+    }
+    if (pb->cover_idle_id > 0) {
+        g_source_remove(pb->cover_idle_id);
     }
     if (pb->queue_view) {
         queue_view_free(pb->queue_view);

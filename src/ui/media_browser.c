@@ -456,7 +456,12 @@ MediaBrowser *media_browser_new(GListStore *store,
 
     mb->grid_view = GTK_GRID_VIEW(gtk_grid_view_new(GTK_SELECTION_MODEL(grid_sel), gf));
     gtk_grid_view_set_single_click_activate(mb->grid_view, TRUE);
-    gtk_grid_view_set_min_columns(mb->grid_view, 2);
+    /* Минимум колонок — 1: сетка считает минимальную ширину как min_columns ×
+     * самая широкая ячейка, и два столбца с крупными/средними обложками не
+     * помещались в узкое окно, из-за чего у GtkScrolledWindow появлялся
+     * горизонтальный скролл. С минимумом 1 сетка переливается в один столбец,
+     * когда два не влезают. */
+    gtk_grid_view_set_min_columns(mb->grid_view, 1);
     gtk_grid_view_set_max_columns(mb->grid_view, 8);
     g_signal_connect(mb->grid_view, "activate", G_CALLBACK(on_grid_activate), mb);
     /* gtk_grid_view_new() забирает владение и моделью, и фабрикой (transfer full),

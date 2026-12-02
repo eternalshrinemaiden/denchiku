@@ -1,11 +1,17 @@
 #include "artist_detail_page.h"
+#include "album_detail_page.h"
 #include "stats.h"
 #include "track.h"
+#include "track_list.h"
 #include "track_menu.h"
 #include "ui_helpers.h"
 
+#include <string.h>
+
 #define HERO_COVER_SIZE 180
 #define CARD_COVER_SIZE 150
+/* Обложка альбома в дискографии: на 50% больше прежних 40px. */
+#define DISCOG_ALBUM_COVER 60
 
 /* ===== карточка альбома для горизонтальной полки ===== */
 
@@ -55,57 +61,63 @@ static GtkWidget *create_album_card(const char *album, const char *album_artist,
     return btn;
 }
 
-/* ===== карточка сингла (трека без альбома) ===== */
-
-static void on_single_card_clicked(GtkButton *btn, gpointer user_data) {
-    (void)user_data;
-    Track *t = g_object_get_data(G_OBJECT(btn), "track");
-    Player *player = g_object_get_data(G_OBJECT(btn), "player");
-    if (!t || !player) return;
-    GPtrArray *one = g_ptr_array_new(); /* player берёт ссылки на треки */
-    g_ptr_array_add(one, t);
-    player_set_queue_and_play(player, one, 0);
-    g_ptr_array_unref(one);
-}
-
-static GtkWidget *create_single_card(Track *t, Player *player) {
-    GtkWidget *btn = gtk_button_new();
-    gtk_widget_add_css_class(btn, "flat");
-    gtk_widget_set_valign(btn, GTK_ALIGN_START);
-
-    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
-    gtk_widget_set_size_request(box, CARD_COVER_SIZE + 12, -1);
-    gtk_box_append(GTK_BOX(box), ui_create_cover_widget(t->cover_path, CARD_COVER_SIZE));
-
-    GtkWidget *title = gtk_label_new(t->title ? t->title : "");
-    gtk_label_set_xalign(GTK_LABEL(title), 0.0f);
-    gtk_label_set_ellipsize(GTK_LABEL(title), PANGO_ELLIPSIZE_END);
-    gtk_label_set_max_width_chars(GTK_LABEL(title), (CARD_COVER_SIZE + 12) / 8);
-    gtk_box_append(GTK_BOX(box), title);
-
-    GtkWidget *sub = gtk_label_new(t->artist ? t->artist : "");
-    gtk_label_set_xalign(GTK_LABEL(sub), 0.0f);
-    gtk_label_set_ellipsize(GTK_LABEL(sub), PANGO_ELLIPSIZE_END);
-    gtk_widget_add_css_class(sub, "dim-label");
-    gtk_widget_add_css_class(sub, "caption");
-    gtk_box_append(GTK_BOX(box), sub);
-
-    gtk_button_set_child(GTK_BUTTON(btn), box);
-    g_object_set_data(G_OBJECT(btn), "track", t);
-    g_object_set_data(G_OBJECT(btn), "player", player);
-    g_signal_connect(btn, "clicked", G_CALLBACK(on_single_card_clicked), NULL);
-    return btn;
-}
-
 /* ===== заголовок-раздел с горизонтальной полкой карточек ===== */
 
-static GtkWidget *shelf_new(const char *title, GtkWidget **out_row) {
-    GtkWidget *section = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
+/* Числовая форма русского существительного (1 трек, 2 трека, 5 треков). */
+static const char *plural_form(guint n, const char *one, const char *few, const char *many) {
+    guint n10 = n % 10;
+    guint n100 = n % 100;
+    if (n10 == 1 && n100 != 11) return one;
+    if (n10 >= 2 && n10 <= 4 && !(n100 >= 12 && n100 <= 14)) return few;
+    return many;
+}
+
+/* Число с разделителем разрядов тонким пробелом: 1234567 -> «1 234 567». */
+static char *format_play_count(guint n) {
+    char *raw = g_strdup_printf("%u", n);
+    GString *out = g_string_new(NULL);
+    int len = (int)strlen(raw);
+    for (int i = 0; i < len; i++) {
+        if (i > 0 && (len - i) % 3 == 0) g_string_append_c(out, ' ');
+        g_string_append_c(out, raw[i]);
+    }
+    g_free(raw);
+    return g_string_free(out, FALSE);
+}
+
+/* Заголовок секции: название слева и серая кнопка «Показать все» со стрелкой
+ * справа (как в разделе «Жанры»). Кнопку возвращает out_showall. */
+static GtkWidget *build_section_header(const char *title, GtkWidget **out_showall) {
+    GtkWidget *header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
 
     GtkWidget *lbl = gtk_label_new(title);
     gtk_label_set_xalign(GTK_LABEL(lbl), 0.0f);
+    gtk_label_set_ellipsize(GTK_LABEL(lbl), PANGO_ELLIPSIZE_END);
     gtk_widget_add_css_class(lbl, "title-4");
-    gtk_box_append(GTK_BOX(section), lbl);
+    gtk_widget_set_hexpand(lbl, TRUE);
+    gtk_box_append(GTK_BOX(header), lbl);
+
+    GtkWidget *btn = gtk_button_new();
+    gtk_widget_add_css_class(btn, "flat");
+    gtk_widget_set_valign(btn, GTK_ALIGN_CENTER);
+
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    GtkWidget *slbl = gtk_label_new("Показать все");
+    gtk_widget_add_css_class(slbl, "dim-label");
+    GtkWidget *arrow = gtk_image_new_from_icon_name("go-next-symbolic");
+    gtk_widget_add_css_class(arrow, "dim-label");
+    gtk_box_append(GTK_BOX(box), slbl);
+    gtk_box_append(GTK_BOX(box), arrow);
+    gtk_button_set_child(GTK_BUTTON(btn), box);
+    gtk_box_append(GTK_BOX(header), btn);
+
+    if (out_showall) *out_showall = btn;
+    return header;
+}
+
+static GtkWidget *shelf_new(const char *title, GtkWidget **out_row, GtkWidget **out_showall) {
+    GtkWidget *section = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
+    gtk_box_append(GTK_BOX(section), build_section_header(title, out_showall));
 
     GtkWidget *scrolled = gtk_scrolled_window_new();
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scrolled),
@@ -178,6 +190,22 @@ static GtkWidget *create_popular_row(Player *player, Track *t, guint number,
     gtk_widget_add_css_class(num_lbl, "dim-label");
     gtk_widget_add_css_class(num_lbl, "numeric");
     adw_action_row_add_prefix(row, num_lbl);
+
+    /* Число прослушиваний трека (по локальной статистике). */
+    GtkWidget *plays_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+    gtk_widget_set_valign(plays_box, GTK_ALIGN_CENTER);
+    GtkWidget *plays_icon = gtk_image_new_from_icon_name("media-playback-start-symbolic");
+    gtk_image_set_pixel_size(GTK_IMAGE(plays_icon), 12);
+    gtk_widget_add_css_class(plays_icon, "dim-label");
+    char *plays_str = format_play_count(stats_get_plays(t->uri));
+    GtkWidget *plays_lbl = gtk_label_new(plays_str);
+    g_free(plays_str);
+    gtk_widget_add_css_class(plays_lbl, "dim-label");
+    gtk_widget_add_css_class(plays_lbl, "numeric");
+    gtk_box_append(GTK_BOX(plays_box), plays_icon);
+    gtk_box_append(GTK_BOX(plays_box), plays_lbl);
+    gtk_widget_set_tooltip_text(plays_box, "Прослушиваний");
+    adw_action_row_add_suffix(row, plays_box);
 
     gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(row), TRUE);
     g_object_set_data(G_OBJECT(row), "track", t);
@@ -338,6 +366,650 @@ static GPtrArray *collect_artist_tracks(GPtrArray *all_tracks, const char *artis
     return bucket;
 }
 
+/* ===== дискография: альбомы и синглы исполнителя ===== */
+
+/* Описание альбома для списка дискографии. */
+typedef struct {
+    char *album;
+    char *album_artist;
+    char *cover;
+    char *date;   /* ISO-дата релиза (может быть NULL) */
+    guint year;
+    guint track_count;
+    guint total_duration;
+    gboolean is_ep;
+    GPtrArray *tracks; /* заимствованные Track* этого альбома */
+} AlbumEntry;
+
+static void album_entry_free(gpointer data) {
+    AlbumEntry *e = data;
+    g_free(e->album);
+    g_free(e->album_artist);
+    g_free(e->cover);
+    g_free(e->date);
+    if (e->tracks) g_ptr_array_unref(e->tracks);
+    g_free(e);
+}
+
+/* EP — альбом, название которого начинается с «EP » или заканчивается на « EP». */
+static gboolean album_name_is_ep(const char *album) {
+    if (!album || !*album) return FALSE;
+    return g_str_has_prefix(album, "EP ") || g_str_has_suffix(album, " EP");
+}
+
+/* Сравнение дат для дискографии: пустая дата всегда в конце, направление
+ * задаётся desc (TRUE — сначала новые). */
+static int date_cmp_entries(const char *a, const char *b, gboolean desc) {
+    gboolean ea = !(a && *a), eb = !(b && *b);
+    if (ea || eb) {
+        if (ea && eb) return 0;
+        return ea ? 1 : -1;
+    }
+    int c = track_date_compare(a, b);
+    return desc ? -c : c;
+}
+
+/* Собирает альбомы исполнителя (треки, где он указан исполнителем альбома), без
+ * синглов. Возвращает GPtrArray<AlbumEntry*> (владеет элементами). */
+static GPtrArray *collect_own_album_entries(GPtrArray *artist_tracks, const char *artist) {
+    GPtrArray *out = g_ptr_array_new_with_free_func(album_entry_free);
+    GHashTable *by_key = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+
+    for (guint i = 0; i < artist_tracks->len; i++) {
+        Track *t = g_ptr_array_index(artist_tracks, i);
+        if (track_is_single(t)) continue;
+        if (!tag_has_artist(t->album_artist, artist)) continue;
+
+        char *key = g_strdup_printf("%s\x1f%s",
+                                    t->album ? t->album : "",
+                                    t->album_artist ? t->album_artist : "");
+        AlbumEntry *e = g_hash_table_lookup(by_key, key);
+        if (!e) {
+            e = g_new0(AlbumEntry, 1);
+            e->album = g_strdup(t->album);
+            e->album_artist = g_strdup(t->album_artist);
+            e->cover = g_strdup(t->cover_path);
+            e->tracks = g_ptr_array_new();
+            e->is_ep = album_name_is_ep(t->album);
+            g_hash_table_insert(by_key, key, e);
+            g_ptr_array_add(out, e);
+        } else {
+            g_free(key);
+        }
+
+        e->track_count++;
+        e->total_duration += t->duration;
+        g_ptr_array_add(e->tracks, t);
+        if ((!e->cover || !*e->cover) && t->cover_path && *t->cover_path) {
+            g_free(e->cover);
+            e->cover = g_strdup(t->cover_path);
+        }
+        if (t->date && *t->date &&
+            (!e->date || track_date_compare(t->date, e->date) > 0)) {
+            g_free(e->date);
+            e->date = g_strdup(t->date);
+        }
+        if (e->year == 0 && t->year > 0) e->year = t->year;
+    }
+    g_hash_table_destroy(by_key);
+
+    /* Треки внутри альбома — по номеру: так корректно работает «играть альбом». */
+    for (guint i = 0; i < out->len; i++) {
+        AlbumEntry *e = g_ptr_array_index(out, i);
+        g_ptr_array_sort(e->tracks, ui_compare_tracks_by_number);
+    }
+    return out;
+}
+
+/* Фильтр дискографии: что показывать в списке. */
+typedef enum {
+    DISCOG_FILTER_ALL = 0,
+    DISCOG_FILTER_ALBUMS,  /* альбомы, кроме EP */
+    DISCOG_FILTER_EP,
+    DISCOG_FILTER_SINGLES,
+} DiscogFilter;
+
+/* Элемент объединённого списка дискографии: либо альбом, либо отдельный трек. */
+typedef struct {
+    gboolean is_album;
+    AlbumEntry *album; /* заимствован */
+    Track *track;      /* заимствован */
+} DiscogItem;
+
+static gint cmp_discog_item(gconstpointer a, gconstpointer b, gpointer user_data) {
+    const DiscogItem *x = *(const DiscogItem * const *)a;
+    const DiscogItem *y = *(const DiscogItem * const *)b;
+    gboolean desc = GPOINTER_TO_INT(user_data);
+
+    const char *dx = x->is_album ? x->album->date : x->track->date;
+    const char *dy = y->is_album ? y->album->date : y->track->date;
+    int c = date_cmp_entries(dx, dy, desc);
+    if (c != 0) return c;
+
+    const char *nx = x->is_album ? x->album->album : x->track->title;
+    const char *ny = y->is_album ? y->album->album : y->track->title;
+    return g_utf8_collate(nx ? nx : "", ny ? ny : "");
+}
+
+/* Сравнение альбомов по дате релиза (для полки «Дискография»). */
+static gint cmp_album_entry_date(gconstpointer a, gconstpointer b, gpointer user_data) {
+    const AlbumEntry *x = *(const AlbumEntry * const *)a;
+    const AlbumEntry *y = *(const AlbumEntry * const *)b;
+    return date_cmp_entries(x->date, y->date, GPOINTER_TO_INT(user_data));
+}
+
+static GPtrArray *discog_build_items(GPtrArray *albums, GPtrArray *singles,
+                                     DiscogFilter filter, gboolean desc) {
+    GPtrArray *items = g_ptr_array_new_with_free_func(g_free);
+
+    if (filter == DISCOG_FILTER_ALL || filter == DISCOG_FILTER_ALBUMS ||
+        filter == DISCOG_FILTER_EP) {
+        for (guint i = 0; i < albums->len; i++) {
+            AlbumEntry *e = g_ptr_array_index(albums, i);
+            if (filter == DISCOG_FILTER_ALBUMS && e->is_ep) continue;
+            if (filter == DISCOG_FILTER_EP && !e->is_ep) continue;
+            DiscogItem *it = g_new0(DiscogItem, 1);
+            it->is_album = TRUE;
+            it->album = e;
+            g_ptr_array_add(items, it);
+        }
+    }
+    if (filter == DISCOG_FILTER_ALL || filter == DISCOG_FILTER_SINGLES) {
+        for (guint i = 0; i < singles->len; i++) {
+            DiscogItem *it = g_new0(DiscogItem, 1);
+            it->is_album = FALSE;
+            it->track = g_ptr_array_index(singles, i);
+            g_ptr_array_add(items, it);
+        }
+    }
+
+    if (items->len > 1) {
+        g_ptr_array_sort_with_data(items, cmp_discog_item, GINT_TO_POINTER(desc));
+    }
+    return items;
+}
+
+/* Активация строки альбома полки: открывает альбом через колбэк страницы. */
+static void on_album_row_activated(GtkListBox *box, GtkListBoxRow *row, gpointer user_data) {
+    (void)box;
+    (void)user_data;
+    const char *album = g_object_get_data(G_OBJECT(row), "album");
+    const char *album_artist = g_object_get_data(G_OBJECT(row), "album-artist");
+    ArtistOpenAlbumFn fn = g_object_get_data(G_OBJECT(row), "open-fn");
+    gpointer data = g_object_get_data(G_OBJECT(row), "open-data");
+    if (fn && album && *album) fn(album, album_artist, data);
+}
+
+/* Строка альбома в списке дискографии. */
+static GtkWidget *create_album_entry_row(AlbumEntry *e) {
+    AdwActionRow *row = ADW_ACTION_ROW(adw_action_row_new());
+    adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(row), FALSE);
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), e->album ? e->album : "Без названия");
+    adw_action_row_set_title_lines(row, 2);
+
+    if (e->cover && *e->cover) {
+        GtkWidget *cover = ui_create_fixed_size_bin(
+            ui_create_cover_widget(e->cover, DISCOG_ALBUM_COVER), DISCOG_ALBUM_COVER);
+        adw_action_row_add_prefix(row, cover);
+    }
+
+    char *date = track_date_display(e->date);
+    GString *sub = g_string_new(NULL);
+    if (e->album_artist && *e->album_artist) g_string_append(sub, e->album_artist);
+    if (date) {
+        if (sub->len) g_string_append(sub, " · ");
+        g_string_append(sub, date);
+    }
+    char *cnt = g_strdup_printf("%u %s", e->track_count,
+                                plural_form(e->track_count, "трек", "трека", "треков"));
+    if (sub->len) g_string_append(sub, " · ");
+    g_string_append(sub, cnt);
+    g_free(cnt);
+    g_free(date);
+    adw_action_row_set_subtitle(row, sub->str);
+    adw_action_row_set_subtitle_lines(row, 1);
+    g_string_free(sub, TRUE);
+
+    GtkWidget *chevron = gtk_image_new_from_icon_name("go-next-symbolic");
+    gtk_widget_add_css_class(chevron, "dim-label");
+    adw_action_row_add_suffix(row, chevron);
+
+    gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(row), TRUE);
+    g_object_set_data_full(G_OBJECT(row), "album", g_strdup(e->album ? e->album : ""), g_free);
+    g_object_set_data_full(G_OBJECT(row), "album-artist",
+                           g_strdup(e->album_artist ? e->album_artist : ""), g_free);
+    return GTK_WIDGET(row);
+}
+
+/* Заголовок альбома в дискографии: обложка, название, дата выхода и исполнитель.
+ * Клик по заголовку открывает альбом отдельной страницей; треки под ним
+ * запускают всю дискографию. */
+static GtkWidget *create_album_header_row(AlbumEntry *e) {
+    GtkListBoxRow *row = GTK_LIST_BOX_ROW(gtk_list_box_row_new());
+
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+    gtk_widget_set_margin_top(box, 8);
+    gtk_widget_set_margin_bottom(box, 8);
+    gtk_widget_set_margin_start(box, 12);
+    gtk_widget_set_margin_end(box, 12);
+
+    GtkWidget *cover = ui_create_fixed_size_bin(
+        ui_create_cover_widget(e->cover, DISCOG_ALBUM_COVER), DISCOG_ALBUM_COVER);
+    gtk_box_append(GTK_BOX(box), cover);
+
+    GtkWidget *meta = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+    gtk_widget_set_valign(meta, GTK_ALIGN_CENTER);
+    gtk_widget_set_hexpand(meta, TRUE);
+
+    GtkWidget *title = gtk_label_new(e->album ? e->album : "Без названия");
+    gtk_label_set_xalign(GTK_LABEL(title), 0.0f);
+    gtk_label_set_ellipsize(GTK_LABEL(title), PANGO_ELLIPSIZE_END);
+    gtk_widget_add_css_class(title, "title-4");
+    gtk_box_append(GTK_BOX(meta), title);
+
+    /* Дата выхода и исполнитель (последний — если отличается от открытого). */
+    char *date = track_date_display(e->date);
+    GString *sub = g_string_new(NULL);
+    if (e->album_artist && *e->album_artist) g_string_append(sub, e->album_artist);
+    if (date) {
+        if (sub->len) g_string_append(sub, " · ");
+        g_string_append(sub, date);
+    }
+    g_free(date);
+    if (sub->len) {
+        GtkWidget *sub_lbl = gtk_label_new(sub->str);
+        gtk_label_set_xalign(GTK_LABEL(sub_lbl), 0.0f);
+        gtk_label_set_ellipsize(GTK_LABEL(sub_lbl), PANGO_ELLIPSIZE_END);
+        gtk_widget_add_css_class(sub_lbl, "dim-label");
+        gtk_widget_add_css_class(sub_lbl, "caption");
+        gtk_box_append(GTK_BOX(meta), sub_lbl);
+    }
+    g_string_free(sub, TRUE);
+    gtk_box_append(GTK_BOX(box), meta);
+
+    GtkWidget *chevron = gtk_image_new_from_icon_name("go-next-symbolic");
+    gtk_widget_add_css_class(chevron, "dim-label");
+    gtk_widget_set_valign(chevron, GTK_ALIGN_CENTER);
+    gtk_box_append(GTK_BOX(box), chevron);
+
+    gtk_list_box_row_set_child(row, box);
+    gtk_list_box_row_set_activatable(row, TRUE);
+    g_object_set_data_full(G_OBJECT(row), "album", g_strdup(e->album ? e->album : ""), g_free);
+    g_object_set_data_full(G_OBJECT(row), "album-artist",
+                           g_strdup(e->album_artist ? e->album_artist : ""), g_free);
+    return GTK_WIDGET(row);
+}
+
+/* Строка трека дискографии (трек альбома или сингл). flat_index — позиция в
+ * общем плоском списке: по нему запускается вся дискография. */
+static GtkWidget *create_discog_track_row(Player *player, Track *t,
+                                          guint flat_index, const char *playing_uri) {
+    AdwActionRow *row = ADW_ACTION_ROW(adw_action_row_new());
+    adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(row), FALSE);
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), t->title ? t->title : "Без названия");
+    adw_action_row_set_title_lines(row, 1);
+
+    if (t->cover_path && *t->cover_path) {
+        GtkWidget *cover = ui_create_fixed_size_bin(ui_create_cover_widget(t->cover_path, 40), 40);
+        adw_action_row_add_prefix(row, cover);
+    }
+    const char *sub = track_is_single(t) ? t->artist : t->album;
+    if (sub && *sub) {
+        adw_action_row_set_subtitle(row, sub);
+        adw_action_row_set_subtitle_lines(row, 1);
+    }
+
+    char *dur = ui_format_duration(t->duration);
+    GtkWidget *dur_lbl = gtk_label_new(dur);
+    g_free(dur);
+    gtk_label_set_xalign(GTK_LABEL(dur_lbl), 1.0);
+    gtk_widget_add_css_class(dur_lbl, "dim-label");
+    gtk_widget_add_css_class(dur_lbl, "numeric");
+    adw_action_row_add_suffix(row, dur_lbl);
+
+    gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(row), TRUE);
+    g_object_set_data(G_OBJECT(row), "track", t);
+    g_object_set_data(G_OBJECT(row), "flat-index", GUINT_TO_POINTER(flat_index + 1));
+    if (playing_uri && g_strcmp0(t->uri, playing_uri) == 0) {
+        ui_set_row_playing(row, TRUE);
+    }
+    track_menu_attach(GTK_WIDGET(row), t, TRACK_CONTEXT_ARTIST, player);
+    return GTK_WIDGET(row);
+}
+
+/* Состояние страницы дискографии: фильтр, направление сортировки и списки. */
+typedef struct {
+    Player *player;
+    char *artist;
+    GPtrArray *albums;  /* AlbumEntry* (владеет ссылкой) */
+    GPtrArray *singles; /* Track* (владеет ссылкой на массив) */
+    GtkWidget *list;
+    GtkWidget *empty_lbl;
+    DiscogFilter filter;
+    gboolean desc;
+    ArtistOpenAlbumFn on_open_album;
+    gpointer on_open_data;
+} DiscographyPage;
+
+static void discography_page_free(gpointer data) {
+    DiscographyPage *pg = data;
+    g_free(pg->artist);
+    if (pg->albums) g_ptr_array_unref(pg->albums);
+    if (pg->singles) g_ptr_array_unref(pg->singles);
+    g_free(pg);
+}
+
+static void on_discog_row_activated(GtkListBox *box, GtkListBoxRow *row, gpointer user_data) {
+    DiscographyPage *pg = user_data;
+
+    /* Клик по треку/синглу запускает всю дискографию (все альбомы и синглы) в
+     * порядке показа, начиная с выбранного трека. */
+    gpointer fidx = g_object_get_data(G_OBJECT(row), "flat-index");
+    if (fidx) {
+        GPtrArray *flat = g_object_get_data(G_OBJECT(box), "discog-flat");
+        int index = (int)GPOINTER_TO_UINT(fidx) - 1;
+        if (flat && index >= 0 && index < (int)flat->len) {
+            player_set_queue_and_play(pg->player, flat, index);
+        }
+        return;
+    }
+
+    /* Строка-заголовок альбома: открываем альбом отдельной страницей. */
+    const char *album = g_object_get_data(G_OBJECT(row), "album");
+    const char *album_artist = g_object_get_data(G_OBJECT(row), "album-artist");
+    if (pg->on_open_album && album && *album) {
+        pg->on_open_album(album, album_artist, pg->on_open_data);
+    }
+}
+
+static void discography_rebuild(DiscographyPage *pg) {
+    if (!pg->list) return;
+    GtkWidget *child = gtk_widget_get_first_child(pg->list);
+    while (child) {
+        GtkWidget *next = gtk_widget_get_next_sibling(child);
+        gtk_list_box_remove(GTK_LIST_BOX(pg->list), child);
+        child = next;
+    }
+
+    GPtrArray *items = discog_build_items(pg->albums, pg->singles, pg->filter, pg->desc);
+    /* Плоский список треков в порядке показа: очередь для запуска дискографии. */
+    GPtrArray *flat = g_ptr_array_new();
+    Track *cur = player_get_current_track(pg->player);
+    const char *playing_uri = cur ? cur->uri : NULL;
+
+    for (guint i = 0; i < items->len; i++) {
+        DiscogItem *it = g_ptr_array_index(items, i);
+        if (it->is_album) {
+            gtk_list_box_append(GTK_LIST_BOX(pg->list), create_album_header_row(it->album));
+            for (guint j = 0; j < it->album->tracks->len; j++) {
+                Track *t = g_ptr_array_index(it->album->tracks, j);
+                guint flat_index = flat->len;
+                g_ptr_array_add(flat, t);
+                gtk_list_box_append(GTK_LIST_BOX(pg->list),
+                                    create_discog_track_row(pg->player, t, flat_index, playing_uri));
+            }
+        } else {
+            guint flat_index = flat->len;
+            g_ptr_array_add(flat, it->track);
+            gtk_list_box_append(GTK_LIST_BOX(pg->list),
+                                create_discog_track_row(pg->player, it->track, flat_index, playing_uri));
+        }
+    }
+    guint n = items->len;
+    g_ptr_array_unref(items);
+
+    g_object_set_data_full(G_OBJECT(pg->list), "discog-flat", flat,
+                           (GDestroyNotify)g_ptr_array_unref);
+    gtk_widget_set_visible(pg->empty_lbl, n == 0);
+}
+
+static void on_discog_filter_toggled(GtkToggleButton *btn, gpointer user_data) {
+    DiscographyPage *pg = user_data;
+    if (!gtk_toggle_button_get_active(btn)) return;
+    pg->filter = (DiscogFilter)GPOINTER_TO_INT(g_object_get_data(G_OBJECT(btn), "filter"));
+    discography_rebuild(pg);
+}
+
+static void on_discog_sort_toggled(GtkToggleButton *btn, gpointer user_data) {
+    DiscographyPage *pg = user_data;
+    pg->desc = gtk_toggle_button_get_active(btn);
+    gtk_image_set_from_icon_name(
+        GTK_IMAGE(g_object_get_data(G_OBJECT(btn), "icon")),
+        pg->desc ? "view-sort-descending-symbolic" : "view-sort-ascending-symbolic");
+    gtk_widget_set_tooltip_text(GTK_WIDGET(btn),
+                                pg->desc ? "Сначала новые" : "Сначала старые");
+    discography_rebuild(pg);
+}
+
+/* Собирает и кладёт в стек раздела страницу полной дискографии. */
+static void push_discography_page(Player *player, AdwNavigationView *nav,
+                                  GPtrArray *all_tracks, const char *artist,
+                                  GPtrArray *albums, GPtrArray *singles,
+                                  ArtistOpenAlbumFn on_open_album, gpointer on_open_data) {
+    DiscographyPage *pg = g_new0(DiscographyPage, 1);
+    pg->player = player;
+    pg->artist = g_strdup(artist);
+    pg->albums = g_ptr_array_ref(albums);
+    pg->singles = g_ptr_array_ref(singles);
+    pg->filter = DISCOG_FILTER_ALL;
+    pg->desc = TRUE; /* по умолчанию сначала новые */
+    pg->on_open_album = on_open_album;
+    pg->on_open_data = on_open_data;
+
+    /* Фильтр по типам релизов: Альбомы / EP / Синглы + «Все». */
+    GtkWidget *filter_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_add_css_class(filter_bar, "linked");
+    const char *labels[] = { "Все", "Альбомы", "EP", "Синглы" };
+    GtkToggleButton *first = NULL;
+    for (int i = 0; i < 4; i++) {
+        GtkWidget *btn = gtk_toggle_button_new_with_label(labels[i]);
+        if (first) {
+            gtk_toggle_button_set_group(GTK_TOGGLE_BUTTON(btn), first);
+        } else {
+            first = GTK_TOGGLE_BUTTON(btn);
+        }
+        if ((DiscogFilter)i == pg->filter) gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(btn), TRUE);
+        g_object_set_data(G_OBJECT(btn), "filter", GINT_TO_POINTER(i));
+        g_signal_connect(btn, "toggled", G_CALLBACK(on_discog_filter_toggled), pg);
+        gtk_box_append(GTK_BOX(filter_bar), btn);
+    }
+
+    /* Переключатель направления сортировки по дате. */
+    GtkWidget *sort_btn = gtk_toggle_button_new();
+    GtkWidget *sort_icon = gtk_image_new_from_icon_name("view-sort-descending-symbolic");
+    gtk_button_set_child(GTK_BUTTON(sort_btn), sort_icon);
+    gtk_widget_add_css_class(sort_btn, "flat");
+    gtk_widget_set_tooltip_text(sort_btn, "Сначала новые");
+    g_object_set_data(G_OBJECT(sort_btn), "icon", sort_icon);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(sort_btn), TRUE);
+    g_signal_connect(sort_btn, "toggled", G_CALLBACK(on_discog_sort_toggled), pg);
+
+    GtkWidget *toolbar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_widget_set_margin_top(toolbar, 8);
+    gtk_widget_set_margin_bottom(toolbar, 8);
+    gtk_widget_set_margin_start(toolbar, 16);
+    gtk_widget_set_margin_end(toolbar, 16);
+    gtk_box_append(GTK_BOX(toolbar), filter_bar);
+    GtkWidget *spacer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_set_hexpand(spacer, TRUE);
+    gtk_box_append(GTK_BOX(toolbar), spacer);
+    gtk_box_append(GTK_BOX(toolbar), sort_btn);
+
+    pg->empty_lbl = gtk_label_new("Нет релизов выбранного типа.");
+    gtk_widget_add_css_class(pg->empty_lbl, "dim-label");
+    gtk_widget_set_margin_top(pg->empty_lbl, 24);
+    gtk_widget_set_halign(pg->empty_lbl, GTK_ALIGN_CENTER);
+    gtk_widget_set_visible(pg->empty_lbl, FALSE);
+
+    pg->list = gtk_list_box_new();
+    gtk_widget_add_css_class(pg->list, "boxed-list");
+    gtk_list_box_set_selection_mode(GTK_LIST_BOX(pg->list), GTK_SELECTION_NONE);
+    g_signal_connect(pg->list, "row-activated", G_CALLBACK(on_discog_row_activated), pg);
+
+    GtkWidget *content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
+    gtk_box_append(GTK_BOX(content), toolbar);
+    gtk_box_append(GTK_BOX(content), pg->list);
+    gtk_box_append(GTK_BOX(content), pg->empty_lbl);
+
+    GtkWidget *clamp = adw_clamp_new();
+    adw_clamp_set_maximum_size(ADW_CLAMP(clamp), 900);
+    adw_clamp_set_tightening_threshold(ADW_CLAMP(clamp), 500);
+    gtk_widget_set_margin_top(clamp, 12);
+    gtk_widget_set_margin_bottom(clamp, 24);
+    gtk_widget_set_margin_start(clamp, 16);
+    gtk_widget_set_margin_end(clamp, 16);
+    adw_clamp_set_child(ADW_CLAMP(clamp), content);
+
+    GtkWidget *scroll = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),
+                                   GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), clamp);
+
+    AdwToolbarView *tv = ADW_TOOLBAR_VIEW(adw_toolbar_view_new());
+    AdwHeaderBar *hb = ADW_HEADER_BAR(adw_header_bar_new());
+    adw_header_bar_set_show_start_title_buttons(hb, FALSE);
+    adw_toolbar_view_add_top_bar(tv, GTK_WIDGET(hb));
+    adw_toolbar_view_set_content(tv, scroll);
+
+    char *page_title = g_strdup_printf("Дискография · %s", artist);
+    AdwNavigationPage *page = adw_navigation_page_new(GTK_WIDGET(tv), page_title);
+    g_free(page_title);
+
+    g_object_set_data_full(G_OBJECT(page), "discography", pg, discography_page_free);
+    GPtrArray *lists = g_ptr_array_new();
+    g_ptr_array_add(lists, pg->list);
+    g_object_set_data_full(G_OBJECT(page), "playing-listboxes", lists,
+                           (GDestroyNotify)g_ptr_array_unref);
+    ui_pin_tracks_reference(GTK_WIDGET(page), all_tracks);
+
+    discography_rebuild(pg);
+    adw_navigation_view_push(nav, page);
+}
+
+/* ===== страница «все треки исполнителя» ===== */
+
+static void push_all_tracks_page(Player *player, AdwNavigationView *nav,
+                                 GPtrArray *all_tracks, const char *artist,
+                                 GPtrArray *artist_tracks) {
+    /* Все треки, отсортированные по популярности. */
+    GPtrArray *sorted = g_ptr_array_new();
+    for (guint i = 0; i < artist_tracks->len; i++) {
+        g_ptr_array_add(sorted, g_ptr_array_index(artist_tracks, i));
+    }
+    g_ptr_array_sort_with_data(sorted, compare_popular, NULL);
+
+    TrackListConfig cfg = {
+        .context = TRACK_CONTEXT_ARTIST,
+        .compact = FALSE,
+        .reorderable = FALSE,
+        .controls = NULL,
+        .on_activate = NULL,
+        .on_reorder = NULL,
+        .user_data = NULL,
+    };
+    TrackList *tl = track_list_new(player, &cfg);
+    track_list_set_tracks(tl, sorted); /* список удерживает ссылку на массив */
+    g_ptr_array_unref(sorted);
+
+    AdwToolbarView *tv = ADW_TOOLBAR_VIEW(adw_toolbar_view_new());
+    AdwHeaderBar *hb = ADW_HEADER_BAR(adw_header_bar_new());
+    adw_header_bar_set_show_start_title_buttons(hb, FALSE);
+    adw_toolbar_view_add_top_bar(tv, GTK_WIDGET(hb));
+    adw_toolbar_view_set_content(tv, track_list_get_widget(tl));
+
+    char *page_title = g_strdup_printf("Все треки · %s", artist);
+    AdwNavigationPage *page = adw_navigation_page_new(GTK_WIDGET(tv), page_title);
+    g_free(page_title);
+
+    ui_pin_tracks_reference(GTK_WIDGET(page), all_tracks);
+    adw_navigation_view_push(nav, page);
+}
+
+/* ===== страница «все альбомы с участием» ===== */
+
+static void push_features_page(AdwNavigationView *nav, GPtrArray *all_tracks,
+                               const char *artist, GPtrArray *features,
+                               ArtistOpenAlbumFn on_open_album, gpointer user_data) {
+    GtkWidget *wrap = adw_wrap_box_new();
+    gtk_orientable_set_orientation(GTK_ORIENTABLE(wrap), GTK_ORIENTATION_HORIZONTAL);
+    adw_wrap_box_set_child_spacing(ADW_WRAP_BOX(wrap), 12);
+    adw_wrap_box_set_line_spacing(ADW_WRAP_BOX(wrap), 12);
+    gtk_widget_set_margin_top(wrap, 16);
+    gtk_widget_set_margin_bottom(wrap, 16);
+    gtk_widget_set_margin_start(wrap, 16);
+    gtk_widget_set_margin_end(wrap, 16);
+
+    for (guint i = 0; i < features->len; i++) {
+        AlbumCard *ac = g_ptr_array_index(features, i);
+        adw_wrap_box_append(ADW_WRAP_BOX(wrap),
+                            create_album_card(ac->album, ac->album_artist, ac->cover,
+                                              ac->year, on_open_album, user_data));
+    }
+
+    GtkWidget *scroll = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),
+                                   GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), wrap);
+
+    AdwToolbarView *tv = ADW_TOOLBAR_VIEW(adw_toolbar_view_new());
+    AdwHeaderBar *hb = ADW_HEADER_BAR(adw_header_bar_new());
+    adw_header_bar_set_show_start_title_buttons(hb, FALSE);
+    adw_toolbar_view_add_top_bar(tv, GTK_WIDGET(hb));
+    adw_toolbar_view_set_content(tv, scroll);
+
+    char *page_title = g_strdup_printf("С участием · %s", artist);
+    AdwNavigationPage *page = adw_navigation_page_new(GTK_WIDGET(tv), page_title);
+    g_free(page_title);
+
+    ui_pin_tracks_reference(GTK_WIDGET(page), all_tracks);
+    adw_navigation_view_push(nav, page);
+}
+
+/* ===== состояние страницы исполнителя для кнопок «Показать все» ===== */
+
+typedef struct {
+    Player *player;
+    AdwNavigationView *nav;
+    GPtrArray *all_tracks;     /* заимствован (у страницы есть ссылка-пин) */
+    GPtrArray *artist_tracks;  /* заимствован (у страницы есть ссылка) */
+    GPtrArray *own_albums;     /* AlbumEntry* (владеет) */
+    GPtrArray *features;       /* AlbumCard* (владеет) */
+    GPtrArray *singles;        /* Track* (владеет массивом) */
+    char *artist;
+    ArtistOpenAlbumFn on_open_album;
+    gpointer on_open_data;
+} ArtistPageState;
+
+static void artist_page_state_free(gpointer data) {
+    ArtistPageState *st = data;
+    g_free(st->artist);
+    if (st->own_albums) g_ptr_array_unref(st->own_albums);
+    if (st->features) g_ptr_array_unref(st->features);
+    if (st->singles) g_ptr_array_unref(st->singles);
+    g_free(st);
+}
+
+static void on_show_all_popular(GtkButton *btn, gpointer user_data) {
+    (void)btn;
+    ArtistPageState *st = user_data;
+    push_all_tracks_page(st->player, st->nav, st->all_tracks, st->artist, st->artist_tracks);
+}
+
+static void on_show_all_discography(GtkButton *btn, gpointer user_data) {
+    (void)btn;
+    ArtistPageState *st = user_data;
+    push_discography_page(st->player, st->nav, st->all_tracks, st->artist,
+                          st->own_albums, st->singles,
+                          st->on_open_album, st->on_open_data);
+}
+
+static void on_show_all_features(GtkButton *btn, gpointer user_data) {
+    (void)btn;
+    ArtistPageState *st = user_data;
+    push_features_page(st->nav, st->all_tracks, st->artist, st->features,
+                       st->on_open_album, st->on_open_data);
+}
+
 void artist_detail_page_open(AdwNavigationView *nav, Player *player,
                              GPtrArray *all_tracks, const char *artist,
                              ArtistOpenAlbumFn on_open_album, gpointer user_data) {
@@ -345,14 +1017,15 @@ void artist_detail_page_open(AdwNavigationView *nav, Player *player,
 
     GPtrArray *bucket = collect_artist_tracks(all_tracks, artist);
     if (bucket->len > 0) {
-        AdwNavigationPage *page = artist_detail_page_create(player, bucket, all_tracks,
+        AdwNavigationPage *page = artist_detail_page_create(nav, player, bucket, all_tracks,
                                                             artist, on_open_album, user_data);
         if (page) adw_navigation_view_push(nav, page);
     }
     g_ptr_array_unref(bucket);
 }
 
-AdwNavigationPage *artist_detail_page_create(Player *player,
+AdwNavigationPage *artist_detail_page_create(AdwNavigationView *nav,
+                                             Player *player,
                                              GPtrArray *artist_tracks,
                                              GPtrArray *all_tracks,
                                              const char *artist,
@@ -360,7 +1033,7 @@ AdwNavigationPage *artist_detail_page_create(Player *player,
                                              gpointer user_data) {
     if (!artist_tracks || artist_tracks->len == 0 || !artist) return NULL;
 
-    GPtrArray *own_albums = collect_albums(artist_tracks, artist, TRUE);
+    GPtrArray *own_entries = collect_own_album_entries(artist_tracks, artist);
     GPtrArray *features = collect_albums(artist_tracks, artist, FALSE);
 
     /* Синглы — треки исполнителя без альбома. */
@@ -412,7 +1085,7 @@ AdwNavigationPage *artist_detail_page_create(Player *player,
     gtk_box_append(GTK_BOX(meta), title_lbl);
 
     char *counts = g_strdup_printf("%u трек(ов) · %u альбом(ов)",
-                                   artist_tracks->len, own_albums->len);
+                                   artist_tracks->len, own_entries->len);
     GtkWidget *counts_lbl = gtk_label_new(counts);
     g_free(counts);
     gtk_label_set_xalign(GTK_LABEL(counts_lbl), 0.0f);
@@ -449,56 +1122,84 @@ AdwNavigationPage *artist_detail_page_create(Player *player,
     /* Списки, в которых обновляется подсветка играющего трека. */
     GPtrArray *playing_lists = g_ptr_array_new(); /* заимствованные GtkListBox* */
 
-    /* Популярное. */
-    GtkWidget *pop_heading = gtk_label_new("Популярное");
-    gtk_label_set_xalign(GTK_LABEL(pop_heading), 0.0f);
-    gtk_widget_add_css_class(pop_heading, "title-4");
-    gtk_box_append(GTK_BOX(vbox), pop_heading);
+    /* Состояние для кнопок «Показать все»: владеет массивами и живёт с page. */
+    ArtistPageState *st = g_new0(ArtistPageState, 1);
+    st->player = player;
+    st->nav = nav;
+    st->all_tracks = all_tracks ? all_tracks : artist_tracks;
+    st->artist_tracks = artist_tracks;
+    st->own_albums = own_entries;
+    st->features = features;
+    st->singles = singles;
+    st->artist = g_strdup(artist);
+    st->on_open_album = on_open_album;
+    st->on_open_data = user_data;
+
+    Track *cur = player_get_current_track(player);
+    const char *playing_uri = cur ? cur->uri : NULL;
+
+    /* Популярное. Клик по треку запускает весь список треков исполнителя,
+     * отсортированный по популярности (а не только видимую пятёрку). */
+    GPtrArray *popular_all = g_ptr_array_new();
+    for (guint i = 0; i < artist_tracks->len; i++) {
+        g_ptr_array_add(popular_all, g_ptr_array_index(artist_tracks, i));
+    }
+    g_ptr_array_sort_with_data(popular_all, compare_popular, NULL);
+
+    GtkWidget *pop_showall = NULL;
+    gtk_box_append(GTK_BOX(vbox), build_section_header("Популярное", &pop_showall));
+    g_signal_connect(pop_showall, "clicked", G_CALLBACK(on_show_all_popular), st);
 
     GtkListBox *pop_list = GTK_LIST_BOX(gtk_list_box_new());
     gtk_widget_add_css_class(GTK_WIDGET(pop_list), "boxed-list");
     gtk_list_box_set_selection_mode(pop_list, GTK_SELECTION_NONE);
-    g_object_set_data(G_OBJECT(pop_list), "context-tracks", artist_tracks);
+    g_object_set_data_full(G_OBJECT(pop_list), "context-tracks", popular_all,
+                           (GDestroyNotify)g_ptr_array_unref);
     g_signal_connect(pop_list, "row-activated", G_CALLBACK(on_popular_activated), player);
-    Track *cur = player_get_current_track(player);
-    const char *playing_uri = cur ? cur->uri : NULL;
     for (guint i = 0; i < popular->len; i++) {
         Track *t = g_ptr_array_index(popular, i);
-        int bucket_index = index_of_track(artist_tracks, t);
-        if (bucket_index < 0) continue;
+        int pop_index = index_of_track(popular_all, t);
+        if (pop_index < 0) continue;
         gtk_list_box_append(pop_list,
-                            create_popular_row(player, t, i + 1, (guint)bucket_index, playing_uri));
+                            create_popular_row(player, t, i + 1, (guint)pop_index, playing_uri));
     }
     gtk_box_append(GTK_BOX(vbox), GTK_WIDGET(pop_list));
     g_ptr_array_add(playing_lists, pop_list);
 
-    /* Альбомы. */
-    if (own_albums->len > 0) {
-        GtkWidget *row = NULL;
-        GtkWidget *section = shelf_new("Альбомы", &row);
-        for (guint i = 0; i < own_albums->len; i++) {
-            AlbumCard *ac = g_ptr_array_index(own_albums, i);
-            gtk_box_append(GTK_BOX(row),
-                           create_album_card(ac->album, ac->album_artist, ac->cover, ac->year, on_open_album, user_data));
+    /* Дискография: четыре новейших альбома (включая EP). Полный список — на
+     * отдельной странице по кнопке «Показать все». */
+    if (own_entries->len > 0) {
+        GtkWidget *disc_showall = NULL;
+        gtk_box_append(GTK_BOX(vbox), build_section_header("Дискография", &disc_showall));
+        g_signal_connect(disc_showall, "clicked", G_CALLBACK(on_show_all_discography), st);
+
+        GPtrArray *newest = g_ptr_array_new();
+        for (guint i = 0; i < own_entries->len; i++) {
+            g_ptr_array_add(newest, g_ptr_array_index(own_entries, i));
         }
-        gtk_box_append(GTK_BOX(vbox), section);
+        g_ptr_array_sort_with_data(newest, cmp_album_entry_date, GINT_TO_POINTER(TRUE));
+        if (newest->len > 4) g_ptr_array_set_size(newest, 4);
+
+        GtkListBox *disc_list = GTK_LIST_BOX(gtk_list_box_new());
+        gtk_widget_add_css_class(GTK_WIDGET(disc_list), "boxed-list");
+        gtk_list_box_set_selection_mode(disc_list, GTK_SELECTION_NONE);
+        g_signal_connect(disc_list, "row-activated", G_CALLBACK(on_album_row_activated), NULL);
+        for (guint i = 0; i < newest->len; i++) {
+            GtkWidget *r = create_album_entry_row(g_ptr_array_index(newest, i));
+            g_object_set_data(G_OBJECT(r), "open-fn", (gpointer)on_open_album);
+            g_object_set_data(G_OBJECT(r), "open-data", user_data);
+            gtk_list_box_append(disc_list, r);
+        }
+        g_ptr_array_unref(newest);
+        gtk_box_append(GTK_BOX(vbox), GTK_WIDGET(disc_list));
     }
 
-    /* Синглы. */
-    if (singles->len > 0) {
-        GtkWidget *row = NULL;
-        GtkWidget *section = shelf_new("Синглы", &row);
-        for (guint i = 0; i < singles->len; i++) {
-            gtk_box_append(GTK_BOX(row),
-                           create_single_card(g_ptr_array_index(singles, i), player));
-        }
-        gtk_box_append(GTK_BOX(vbox), section);
-    }
-
-    /* С участием. */
+    /* С участием: альбомы других исполнителей, где он указан артистом трека. */
     if (features->len > 0) {
         GtkWidget *row = NULL;
-        GtkWidget *section = shelf_new("С участием", &row);
+        GtkWidget *feat_showall = NULL;
+        GtkWidget *section = shelf_new("С участием", &row, &feat_showall);
+        g_signal_connect(feat_showall, "clicked", G_CALLBACK(on_show_all_features), st);
         for (guint i = 0; i < features->len; i++) {
             AlbumCard *ac = g_ptr_array_index(features, i);
             gtk_box_append(GTK_BOX(row),
@@ -516,7 +1217,14 @@ AdwNavigationPage *artist_detail_page_create(Player *player,
     adw_toolbar_view_add_top_bar(tv, GTK_WIDGET(hb));
     adw_toolbar_view_set_content(tv, outer_scroll);
 
-    AdwNavigationPage *page = adw_navigation_page_new(GTK_WIDGET(tv), artist);
+    /* Цветной градиент из обложки исполнителя — тот же приём, что и на странице
+     * альбома (см. color_page_wrap). */
+    GtkWidget *page_overlay = color_page_wrap(
+        GTK_WIDGET(tv),
+        gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(outer_scroll)),
+        best_artist_cover(artist_tracks, artist));
+
+    AdwNavigationPage *page = adw_navigation_page_new(page_overlay, artist);
 
     /* Держим исходные массивы, пока жива страница: строки ссылаются на Track*. */
     ui_pin_tracks_reference(GTK_WIDGET(page),
@@ -528,10 +1236,10 @@ AdwNavigationPage *artist_detail_page_create(Player *player,
                            g_ptr_array_ref(artist_tracks), (GDestroyNotify)g_ptr_array_unref);
     g_object_set_data_full(G_OBJECT(page), "playing-listboxes",
                            playing_lists, (GDestroyNotify)g_ptr_array_unref);
+    /* Состояние кнопок «Показать все» владеет дискографией, участиями и синглами. */
+    g_object_set_data_full(G_OBJECT(page), "artist-page-state",
+                           st, artist_page_state_free);
 
     g_ptr_array_unref(popular);
-    g_ptr_array_unref(singles);
-    g_ptr_array_unref(own_albums);
-    g_ptr_array_unref(features);
     return page;
 }

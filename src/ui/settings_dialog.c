@@ -180,6 +180,40 @@ static void build_separator_section(AdwPreferencesPage *page, const char *owner_
     separator_list_refresh(list);
 }
 
+/* Секция «Воспроизведение»: порог зачёта прослушивания в процентах. */
+static void on_count_percent_changed(GtkSpinButton *spin, gpointer user_data) {
+    (void)user_data;
+    settings_set_play_count_percent((guint)gtk_spin_button_get_value(spin));
+}
+
+static void build_playback_section(AdwPreferencesPage *page) {
+    AdwPreferencesGroup *group = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
+    adw_preferences_group_set_title(group, "Воспроизведение");
+    adw_preferences_group_set_description(group,
+        "Сколько процентов трека нужно прослушать, чтобы запуск попал в "
+        "статистику «популярного».");
+
+    AdwActionRow *row = ADW_ACTION_ROW(adw_action_row_new());
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), "Порог прослушивания");
+
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    gtk_widget_set_valign(box, GTK_ALIGN_CENTER);
+
+    GtkWidget *spin = gtk_spin_button_new_with_range(1, 100, 1);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(spin), settings_play_count_percent());
+    gtk_editable_set_width_chars(GTK_EDITABLE(spin), 3);
+    g_signal_connect(spin, "value-changed", G_CALLBACK(on_count_percent_changed), NULL);
+    gtk_box_append(GTK_BOX(box), spin);
+
+    GtkWidget *pct = gtk_label_new("%");
+    gtk_widget_add_css_class(pct, "dim-label");
+    gtk_box_append(GTK_BOX(box), pct);
+
+    adw_action_row_add_suffix(row, box);
+    adw_preferences_group_add(group, GTK_WIDGET(row));
+    adw_preferences_page_add(page, group);
+}
+
 /* ===== внешний редактор тегов ===== */
 
 typedef struct {
@@ -493,6 +527,9 @@ static void settings_dialog_build(GtkWindow *parent,
     build_separator_section(page, "sep-list-genres", gg, g_master, FALSE,
                             on_changed, user_data);
     adw_preferences_page_add(page, gg);
+
+    /* --------------------- Воспроизведение ---------------------- */
+    build_playback_section(page);
 
     /* --------------------- Папки медиатеки ----------------------- */
     build_folders_section(page, parent, on_changed, user_data);

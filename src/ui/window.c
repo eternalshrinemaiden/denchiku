@@ -695,7 +695,10 @@ GtkWidget *main_window_new(AdwApplication *app, Player *player) {
     g_action_map_add_action_entries(G_ACTION_MAP(win), win_entries, G_N_ELEMENTS(win_entries), win);
     ws->refresh_action = G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(win), "refresh"));
 
-    AdwBreakpoint *bp = adw_breakpoint_new(adw_breakpoint_condition_parse("max-width: 650sp"));
+    /* Порог совпадает с широкой раскладкой плеер-бара (PLAYER_BAR_WIDE_MIN_WIDTH =
+     * 800): сайдбар сворачивается ровно тогда же, когда бар уходит в компактный
+     * вид. Порог в sp — сохраняем синхронность при масштабировании. */
+    AdwBreakpoint *bp = adw_breakpoint_new(adw_breakpoint_condition_parse("max-width: 800sp"));
     ws->split_view = ADW_OVERLAY_SPLIT_VIEW(adw_overlay_split_view_new());
     GValue collapsed_val = G_VALUE_INIT;
     g_value_init(&collapsed_val, G_TYPE_BOOLEAN);
@@ -737,6 +740,9 @@ GtkWidget *main_window_new(AdwApplication *app, Player *player) {
     gtk_list_box_append(ws->sidebar_list,
                         ui_create_sidebar_section_header("Артисты", NULL));
     gtk_list_box_append(ws->sidebar_list, ui_create_sidebar_row("artists", "Все артисты", "system-users-symbolic"));
+    gtk_list_box_append(ws->sidebar_list,
+                        ui_create_sidebar_row("album-artists", "Артисты альбомов",
+                                              "system-users-symbolic"));
     gtk_list_box_append(ws->sidebar_list,
                         ui_create_sidebar_row("favorite-artists", "Любимые артисты",
                                               "denchiku-heart-filled-symbolic"));
@@ -867,10 +873,11 @@ g_signal_connect(ws->bottom_sheet, "notify::open",
 /* Шторку можно развернуть тапом по нижнему бару и на десктопе тоже. */
 adw_bottom_sheet_set_can_open(ws->bottom_sheet, TRUE);
 
-/* Плеер переходит в компактный вид ровно тогда же, когда сворачивается сайдбар.
- * Более широкий бар (650–800px) до компактного вида доводит сам player_bar по
- * своей ширине — см. player_bar.c: отдельных брейкпоинтов быть не может,
- * libadwaita применяет сеттеры только текущего (последнего подходящего). */
+/* Плеер переходит в компактный вид ровно тогда же, когда сворачивается сайдбар:
+ * брейкпоинт и ширина широкой раскладки бара выставлены на один порог (800).
+ * Проверку по собственной ширине player_bar оставляет как страховку — отдельных
+ * брейкпоинтов быть не может, libadwaita применяет сеттеры только текущего
+ * (последнего подходящего). */
 GValue mobile_val = G_VALUE_INIT;
 g_value_init(&mobile_val, G_TYPE_BOOLEAN);
 g_value_set_boolean(&mobile_val, TRUE);

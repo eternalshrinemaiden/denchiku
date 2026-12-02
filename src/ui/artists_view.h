@@ -4,8 +4,15 @@
 
 typedef struct _ArtistsView ArtistsView;
 
+/* Какой набор исполнителей показывает раздел. */
+typedef enum {
+    ARTISTS_VIEW_ALL,   /* все: artist и album_artist (вкладка «Все артисты») */
+    ARTISTS_VIEW_LIKED, /* только помеченные любимыми (вкладка «Любимые артисты») */
+    ARTISTS_VIEW_ALBUM, /* только «Исполнитель альбома» (вкладка «Артисты альбомов») */
+} ArtistsViewKind;
+
 ArtistsView *artists_view_new(Player *player, AdwOverlaySplitView *split_view,
-                              gboolean liked_only);
+                              ArtistsViewKind kind);
 GtkWidget   *artists_view_get_widget(ArtistsView *arv);
 void         artists_view_set_tracks(ArtistsView *arv, GPtrArray *tracks);
 /* Открывает альбом внутри стека раздела (страница исполнителя остаётся в истории). */

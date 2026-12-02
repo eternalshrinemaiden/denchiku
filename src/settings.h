@@ -74,3 +74,13 @@ void settings_add_music_folder(const char *path);
 
 /* Удаляет папку, если она есть. Сохранение выполняет вызывающий. */
 void settings_remove_music_folder(const char *path);
+
+/* ===== статистика прослушиваний =====
+ * Прослушивание засчитывается, только если трек прослушан хотя бы на этот
+ * процент длительности. Хранится в settings.ini. */
+#define SETTINGS_PLAY_COUNT_PERCENT_DEFAULT 50
+
+/* Порог зачёта прослушивания в процентах (1..100). */
+guint settings_play_count_percent(void);
+/* Устанавливает порог (зажимается в 1..100) и сохраняет настройки. */
+void settings_set_play_count_percent(guint percent);

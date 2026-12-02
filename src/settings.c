@@ -18,6 +18,9 @@ static char *g_tag_editor = NULL;
 static GPtrArray *g_music_folders = NULL;
 static GMutex g_folders_mutex;
 
+/* Порог зачёта прослушивания в процентах от длительности трека. */
+static guint g_play_count_percent = SETTINGS_PLAY_COUNT_PERCENT_DEFAULT;
+
 static const char *ARTISTS_SEPARATORS[] = {
     ",", ";", "&", "feat", "ft", "featuring", "vs", "versus", NULL
 };
@@ -217,6 +220,11 @@ void settings_load(void) {
         g_free(g_tag_editor);
         g_tag_editor = editor ? editor : g_strdup("");
 
+        if (g_key_file_has_key(kf, "playback", "count_percent", NULL)) {
+            gint value = g_key_file_get_integer(kf, "playback", "count_percent", NULL);
+            g_play_count_percent = (guint)CLAMP(value, 1, 100);
+        }
+
         load_folders(kf);
     }
     g_key_file_free(kf);
@@ -258,6 +266,7 @@ void settings_save(void) {
     save_separators(kf, "artists_separators", &g_settings.artists);
     save_separators(kf, "genres_separators", &g_settings.genres);
     g_key_file_set_string(kf, "tag_editor", "app", g_tag_editor ? g_tag_editor : "");
+    g_key_file_set_integer(kf, "playback", "count_percent", (gint)g_play_count_percent);
     save_folders(kf);
 
     char *path = settings_filepath();
@@ -359,4 +368,17 @@ void settings_remove_music_folder(const char *path) {
     }
     g_mutex_unlock(&g_folders_mutex);
     g_free(folder);
+}
+
+guint settings_play_count_percent(void) {
+    if (!g_initialized) settings_load();
+    return g_play_count_percent;
+}
+
+void settings_set_play_count_percent(guint percent) {
+    if (!g_initialized) settings_load();
+    guint clamped = CLAMP(percent, 1, 100);
+    if (clamped == g_play_count_percent) return;
+    g_play_count_percent = clamped;
+    settings_save();
 }

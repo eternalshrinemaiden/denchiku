@@ -19,7 +19,10 @@ typedef void (*ArtistOpenAlbumFn)(const char *album, const char *album_artist,
  *
  * Для подсветки играющего трека в данных страницы лежит массив "playing-lists"
  * (GPtrArray<GtkListBox*>): вызывающий обновляет по нему списки. */
-AdwNavigationPage *artist_detail_page_create(Player *player,
+/* nav — стек раздела, в который страница уже добавлена: в него же кладутся
+ * подстраницы (полная дискография, все треки, все альбомы «с участием»). */
+AdwNavigationPage *artist_detail_page_create(AdwNavigationView *nav,
+                                             Player *player,
                                              GPtrArray *artist_tracks,
                                              GPtrArray *all_tracks,
                                              const char *artist,
