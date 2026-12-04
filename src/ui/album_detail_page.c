@@ -2,6 +2,8 @@
 #include "track.h"
 #include "ui_helpers.h"
 
+#include <glib/gi18n.h>
+
 /* ===== навигация из страницы альбома =====
  * Клик по имени исполнителя и по карточкам «другие альбомы» открывает новую
  * страницу. Обработчики регистрирует окно: страницы исполнителей и альбомов
@@ -314,13 +316,11 @@ GtkWidget *color_page_wrap(GtkWidget *toolbar_view, GtkAdjustment *vadj,
     return page_overlay;
 }
 
-/* Русская форма числительного: 1 день / 2 дня / 5 дней. */
-static const char *plural_form(guint n, const char *one, const char *few, const char *many) {
-    guint n10 = n % 10;
-    guint n100 = n % 100;
-    if (n10 == 1 && n100 != 11) return one;
-    if (n10 >= 2 && n10 <= 4 && !(n100 >= 12 && n100 <= 14)) return few;
-    return many;
+/* Подставляет число в уже выбранную форму существительного: форму даёт
+ * ngettext() в точке вызова, чтобы xgettext видел обе строки (единственное и
+ * множественное) и переводы содержали правильные числовые формы. */
+static char *format_amount(guint n, const char *fmt) {
+    return g_strdup_printf(fmt, n);
 }
 
 /* Суммарная длительность альбома парой крупнейших единиц: «X дней, Y часов»,
@@ -331,19 +331,31 @@ static char *format_total_duration(guint seconds) {
     guint mins  = (seconds % 3600) / 60;
     guint secs  = seconds % 60;
 
-    if (days > 0)
-        return g_strdup_printf("%u %s, %u %s",
-                               days, plural_form(days, "день", "дня", "дней"),
-                               hours, plural_form(hours, "час", "часа", "часов"));
-    if (hours > 0)
-        return g_strdup_printf("%u %s, %u %s",
-                               hours, plural_form(hours, "час", "часа", "часов"),
-                               mins, plural_form(mins, "минута", "минуты", "минут"));
-    if (mins > 0)
-        return g_strdup_printf("%u %s, %u %s",
-                               mins, plural_form(mins, "минута", "минуты", "минут"),
-                               secs, plural_form(secs, "секунда", "секунды", "секунд"));
-    return g_strdup_printf("%u %s", secs, plural_form(secs, "секунда", "секунды", "секунд"));
+    if (days > 0) {
+        char *d = format_amount(days, ngettext("%u день", "%u дней", days));
+        char *h = format_amount(hours, ngettext("%u час", "%u часов", hours));
+        char *out = g_strdup_printf("%s, %s", d, h);
+        g_free(d);
+        g_free(h);
+        return out;
+    }
+    if (hours > 0) {
+        char *h = format_amount(hours, ngettext("%u час", "%u часов", hours));
+        char *m = format_amount(mins, ngettext("%u минута", "%u минут", mins));
+        char *out = g_strdup_printf("%s, %s", h, m);
+        g_free(h);
+        g_free(m);
+        return out;
+    }
+    if (mins > 0) {
+        char *m = format_amount(mins, ngettext("%u минута", "%u минут", mins));
+        char *s = format_amount(secs, ngettext("%u секунда", "%u секунд", secs));
+        char *out = g_strdup_printf("%s, %s", m, s);
+        g_free(m);
+        g_free(s);
+        return out;
+    }
+    return format_amount(secs, ngettext("%u секунда", "%u секунд", secs));
 }
 
 typedef struct {
@@ -605,8 +617,8 @@ static GtkWidget *create_disc_separator(guint disc, const char *subtitle) {
     gtk_widget_set_margin_end(box, 12);
 
     char *text = (subtitle && *subtitle)
-        ? g_strdup_printf("Диск %u · %s", disc > 0 ? disc : 1, subtitle)
-        : g_strdup_printf("Диск %u", disc > 0 ? disc : 1);
+        ? g_strdup_printf(_("Диск %u · %s"), disc > 0 ? disc : 1, subtitle)
+        : g_strdup_printf(_("Диск %u"), disc > 0 ? disc : 1);
     GtkWidget *lbl = gtk_label_new(text);
     g_free(text);
     gtk_label_set_xalign(GTK_LABEL(lbl), 0.0f);
@@ -646,7 +658,7 @@ static GtkWidget *create_album_track_row(Player *player, Track *t, const char *p
                                          guint index) {
     AdwActionRow *row = ADW_ACTION_ROW(adw_action_row_new());
     adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(row), FALSE);
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), t->title ? t->title : "Без названия");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), t->title ? t->title : _("Без названия"));
     adw_action_row_set_title_lines(row, 2);
 
     if (t->artist && g_strcmp0(t->artist, t->album_artist) != 0) {
@@ -820,7 +832,7 @@ static GHashTable *collect_other_albums_by_artist(GPtrArray *all_tracks,
 static GtkWidget *create_other_albums_section(const char *artist, GPtrArray *albums) {
     GtkWidget *section = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
 
-    char *heading = g_strdup_printf("Другие альбомы · %s", artist);
+    char *heading = g_strdup_printf(_("Другие альбомы · %s"), artist);
     GtkWidget *lbl = gtk_label_new(heading);
     g_free(heading);
     gtk_label_set_xalign(GTK_LABEL(lbl), 0.0f);
@@ -1054,7 +1066,7 @@ AdwNavigationPage *album_detail_page_create(Player *player,
     }
     g_free(date_str);
 
-    hl->title_lbl = gtk_label_new(first->album);
+    hl->title_lbl = gtk_label_new(track_display_album(first->album));
     gtk_label_set_xalign(GTK_LABEL(hl->title_lbl), 0.0f);
     gtk_widget_set_halign(hl->title_lbl, GTK_ALIGN_START);
     gtk_label_set_wrap(GTK_LABEL(hl->title_lbl), TRUE);
@@ -1092,7 +1104,7 @@ AdwNavigationPage *album_detail_page_create(Player *player,
     g_ptr_array_unref(genres);
 
     hl->play_btn = gtk_button_new_from_icon_name("media-playback-start-symbolic");
-    gtk_widget_set_tooltip_text(hl->play_btn, "Воспроизвести");
+    gtk_widget_set_tooltip_text(hl->play_btn, _("Воспроизвести"));
     gtk_widget_set_halign(hl->play_btn, GTK_ALIGN_START);
     gtk_widget_add_css_class(hl->play_btn, "suggested-action");
     gtk_widget_add_css_class(hl->play_btn, "circular");
@@ -1117,12 +1129,12 @@ AdwNavigationPage *album_detail_page_create(Player *player,
     gtk_widget_add_css_class(menu_btn, "circular");
     gtk_widget_add_css_class(menu_btn, "flat");
     gtk_widget_set_valign(menu_btn, GTK_ALIGN_CENTER);
-    gtk_widget_set_tooltip_text(menu_btn, "Ещё");
+    gtk_widget_set_tooltip_text(menu_btn, _("Ещё"));
     g_object_set_data_full(G_OBJECT(menu_btn), "album-tracks",
                            g_ptr_array_ref(filtered), (GDestroyNotify)g_ptr_array_unref);
 
     GMenu *head_menu = g_menu_new();
-    g_menu_append(head_menu, "Редактировать теги", "album.edit-tags");
+    g_menu_append(head_menu, _("Редактировать теги"), "album.edit-tags");
     gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(menu_btn), G_MENU_MODEL(head_menu));
     g_object_unref(head_menu);
 

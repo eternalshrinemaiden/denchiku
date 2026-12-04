@@ -5,7 +5,9 @@
 #include "stats.h"
 #include "ui/window.h"
 #include <adwaita.h>
+#include <glib/gi18n.h>
 #include <gst/gst.h>
+#include <locale.h>
 
 #ifdef G_OS_WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -136,6 +138,13 @@ static void setup_windows_bundle_dirs(void) {}
 #endif
 
 int main(int argc, char **argv) {
+    /* Локализация: язык берём из окружения, каталог переводов — из LOCALEDIR.
+     * Строки в исходниках русские (msgid), английский и немецкий — в po/. */
+    setlocale(LC_ALL, "");
+    bindtextdomain(GETTEXT_PACKAGE, LOCALEDIR);
+    bind_textdomain_codeset(GETTEXT_PACKAGE, "UTF-8");
+    textdomain(GETTEXT_PACKAGE);
+
     setup_windows_bundle_dirs();
     gst_init(&argc, &argv);
 

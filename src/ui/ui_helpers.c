@@ -1,6 +1,7 @@
 #include "ui_helpers.h"
 #include "track.h"
 #include <gdk-pixbuf/gdk-pixbuf.h>
+#include <glib/gi18n.h>
 
 /* ================= Контейнер, не задающий минимальную ширину =================
  * Обнуляет минимальную ширину ребёнка по горизонтали (натуральную сохраняет),
@@ -219,7 +220,7 @@ GtkWidget *ui_create_content_header(AdwOverlaySplitView *split_view) {
 
     GtkWidget *toggle_btn = gtk_toggle_button_new();
     gtk_button_set_icon_name(GTK_BUTTON(toggle_btn), "sidebar-show-symbolic");
-    gtk_widget_set_tooltip_text(toggle_btn, "Боковая панель");
+    gtk_widget_set_tooltip_text(toggle_btn, _("Боковая панель"));
     g_object_bind_property(split_view, "show-sidebar",
                            toggle_btn, "active",
                            G_BINDING_BIDIRECTIONAL | G_BINDING_SYNC_CREATE);
@@ -240,13 +241,13 @@ GtkWidget *ui_create_play_shuffle_group(GtkWidget **out_play_btn,
     gtk_widget_set_valign(group, GTK_ALIGN_CENTER);
 
     GtkWidget *play = gtk_button_new_from_icon_name("media-playback-start-symbolic");
-    gtk_widget_set_tooltip_text(play, "Воспроизвести");
+    gtk_widget_set_tooltip_text(play, _("Воспроизвести"));
     gtk_widget_add_css_class(play, "suggested-action");
     gtk_widget_set_valign(play, GTK_ALIGN_CENTER);
 
     GtkWidget *shuffle = gtk_toggle_button_new();
     gtk_button_set_icon_name(GTK_BUTTON(shuffle), "media-playlist-shuffle-symbolic");
-    gtk_widget_set_tooltip_text(shuffle, "Перемешать");
+    gtk_widget_set_tooltip_text(shuffle, _("Перемешать"));
     gtk_widget_set_valign(shuffle, GTK_ALIGN_CENTER);
 
     gtk_box_append(GTK_BOX(group), play);
@@ -858,7 +859,7 @@ void ui_pin_tracks_reference(GtkWidget *widget, GPtrArray *tracks) {
 }
 
 char *ui_format_duration(guint seconds) {
-    if (seconds == 0) return g_strdup("—");
+    if (seconds == 0) return g_strdup(_("—"));
     guint h = seconds / 3600;
     guint m = (seconds % 3600) / 60;
     guint s = seconds % 60;

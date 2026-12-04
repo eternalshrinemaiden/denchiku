@@ -4,6 +4,7 @@
 #include "track.h"
 #include "track_menu.h"
 #include "ui_helpers.h"
+#include <glib/gi18n.h>
 #include <string.h>
 
 /* Раздел «Поиск» в духе Spotify. Устроен как виртуализированный GtkListView:
@@ -34,7 +35,7 @@ typedef enum {
 } SearchFilter;
 
 static const char *const FILTER_LABELS[FILTER_COUNT] = {
-    "Всё", "Треки", "Альбомы", "Исполнители", "Жанры"
+    N_("Всё"), N_("Треки"), N_("Альбомы"), N_("Исполнители"), N_("Жанры")
 };
 
 /* ===== элементы модели списка ===== */
@@ -673,7 +674,7 @@ static GtkWidget *make_section_box(GtkWidget **out_row_box, GtkWidget **out_show
     gtk_widget_add_css_class(showall, "flat");
     gtk_widget_set_valign(showall, GTK_ALIGN_CENTER);
     GtkWidget *inner = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    GtkWidget *lbl = gtk_label_new("Показать все");
+    GtkWidget *lbl = gtk_label_new(_("Показать все"));
     gtk_widget_add_css_class(lbl, "dim-label");
     GtkWidget *arrow = gtk_image_new_from_icon_name("go-next-symbolic");
     gtk_widget_add_css_class(arrow, "dim-label");
@@ -706,7 +707,7 @@ static void fill_section(SearchView *sv, GtkWidget *section, GtkWidget *row_box,
     if (entities->len == 0) return;
 
     GtkWidget *title = g_object_get_data(G_OBJECT(section), "title-label");
-    char *text = g_strdup_printf("%s (%u)", is_artist ? "Исполнители" : "Альбомы",
+    char *text = g_strdup_printf("%s (%u)", is_artist ? _("Исполнители") : _("Альбомы"),
                                  entities->len);
     gtk_label_set_text(GTK_LABEL(title), text);
     g_free(text);
@@ -788,9 +789,9 @@ static void build_header(SearchView *sv) {
 
     /* Лучший результат — только в режиме «Всё». */
     if (all && sv->top_kind >= 0) {
-        const char *type = sv->top_kind == 0 ? "АЛЬБОМ"
-                         : sv->top_kind == 1 ? "ИСПОЛНИТЕЛЬ"
-                                             : "ТРЕК";
+        const char *type = sv->top_kind == 0 ? _("АЛЬБОМ")
+                         : sv->top_kind == 1 ? _("ИСПОЛНИТЕЛЬ")
+                                             : _("ТРЕК");
         const char *name = sv->top_kind == 2 ? (sv->top_track->title ? sv->top_track->title : "")
                                              : (sv->top_entity->name);
         const char *sub = sv->top_kind == 2
@@ -831,7 +832,7 @@ static void build_header(SearchView *sv) {
             gtk_box_append(GTK_BOX(text), sub_lbl);
         }
 
-        GtkWidget *play = gtk_button_new_with_label("Воспроизвести");
+        GtkWidget *play = gtk_button_new_with_label(_("Воспроизвести"));
         gtk_button_set_icon_name(GTK_BUTTON(play), "media-playback-start-symbolic");
         gtk_widget_add_css_class(play, "suggested-action");
         gtk_widget_set_halign(play, GTK_ALIGN_START);
@@ -860,7 +861,7 @@ static void build_header(SearchView *sv) {
         gtk_widget_set_visible(sv->tracks_showall, capped);
         if (capped) {
             gtk_button_set_label(GTK_BUTTON(sv->tracks_showall),
-                                 sv->tracks_expanded ? "Свернуть" : "Показать все");
+                                 sv->tracks_expanded ? _("Свернуть") : _("Показать все"));
         }
     }
 }
@@ -970,11 +971,11 @@ static void populate_track_row(GtkWidget *box, SearchView *sv, SearchTrackItem *
 
     char *sub = NULL;
     if (t->artist && *t->artist && t->album && *t->album)
-        sub = g_strdup_printf("%s • %s", t->artist, t->album);
+        sub = g_strdup_printf("%s • %s", t->artist, track_display_album(t->album));
     else if (t->artist && *t->artist)
         sub = g_strdup(t->artist);
     else if (t->album && *t->album)
-        sub = g_strdup(t->album);
+        sub = g_strdup(track_display_album(t->album));
     char *sub_markup = build_markup(sub ? sub : "", sv->tokens);
     gtk_label_set_markup(GTK_LABEL(g_object_get_data(G_OBJECT(box), "artist")), sub_markup);
     g_free(sub_markup);
@@ -1153,7 +1154,7 @@ static void push_entity_grid(SearchView *sv, gboolean artists) {
     adw_toolbar_view_add_top_bar(tv, hb);
     adw_toolbar_view_set_content(tv, scroll);
 
-    const char *title = artists ? "Все исполнители" : "Все альбомы";
+    const char *title = artists ? _("Все исполнители") : _("Все альбомы");
     AdwNavigationPage *page = adw_navigation_page_new(GTK_WIDGET(tv), title);
     adw_navigation_view_push(sv->nav, page);
 }
@@ -1487,7 +1488,7 @@ SearchView *search_view_new(Player *player, AdwOverlaySplitView *split_view) {
     adw_wrap_box_set_child_spacing(ADW_WRAP_BOX(sv->chips_box), 6);
     adw_wrap_box_set_line_spacing(ADW_WRAP_BOX(sv->chips_box), 6);
     for (int i = 0; i < FILTER_COUNT; i++) {
-        GtkWidget *chip = gtk_toggle_button_new_with_label(FILTER_LABELS[i]);
+        GtkWidget *chip = gtk_toggle_button_new_with_label(_(FILTER_LABELS[i]));
         gtk_widget_add_css_class(chip, "flat");
         gtk_widget_add_css_class(chip, "search-chip");
         g_object_set_data(G_OBJECT(chip), "filter-idx", GINT_TO_POINTER(i));
@@ -1517,7 +1518,7 @@ SearchView *search_view_new(Player *player, AdwOverlaySplitView *split_view) {
 
     /* Секция жанров. */
     sv->genres_section = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
-    GtkWidget *genres_title = gtk_label_new("Жанры");
+    GtkWidget *genres_title = gtk_label_new(_("Жанры"));
     gtk_label_set_xalign(GTK_LABEL(genres_title), 0.0f);
     gtk_widget_add_css_class(genres_title, "title-4");
     gtk_box_append(GTK_BOX(sv->genres_section), genres_title);
@@ -1529,7 +1530,7 @@ SearchView *search_view_new(Player *player, AdwOverlaySplitView *split_view) {
 
     /* Заголовок секции треков. */
     sv->tracks_header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-    GtkWidget *tracks_title = gtk_label_new("Треки");
+    GtkWidget *tracks_title = gtk_label_new(_("Треки"));
     gtk_label_set_xalign(GTK_LABEL(tracks_title), 0.0f);
     gtk_widget_add_css_class(tracks_title, "title-4");
     gtk_widget_set_hexpand(tracks_title, TRUE);
@@ -1538,7 +1539,7 @@ SearchView *search_view_new(Player *player, AdwOverlaySplitView *split_view) {
     gtk_widget_add_css_class(sv->tracks_count_lbl, "dim-label");
     gtk_box_append(GTK_BOX(sv->tracks_header), sv->tracks_count_lbl);
 
-    sv->tracks_showall = gtk_button_new_with_label("Показать все");
+    sv->tracks_showall = gtk_button_new_with_label(_("Показать все"));
     gtk_widget_add_css_class(sv->tracks_showall, "flat");
     gtk_widget_set_valign(sv->tracks_showall, GTK_ALIGN_CENTER);
     g_signal_connect(sv->tracks_showall, "clicked",
@@ -1580,15 +1581,15 @@ SearchView *search_view_new(Player *player, AdwOverlaySplitView *split_view) {
 
     AdwStatusPage *idle = ADW_STATUS_PAGE(adw_status_page_new());
     adw_status_page_set_icon_name(idle, "system-search-symbolic");
-    adw_status_page_set_title(idle, "Поиск в медиатеке");
+    adw_status_page_set_title(idle, _("Поиск в медиатеке"));
     adw_status_page_set_description(idle,
-        "Начните вводить название трека, альбома или исполнителя.");
+        _("Начните вводить название трека, альбома или исполнителя."));
     gtk_stack_add_named(sv->state_stack, GTK_WIDGET(idle), "idle");
 
     AdwStatusPage *empty = ADW_STATUS_PAGE(adw_status_page_new());
     adw_status_page_set_icon_name(empty, "system-search-symbolic");
-    adw_status_page_set_title(empty, "Ничего не найдено");
-    adw_status_page_set_description(empty, "Попробуйте изменить запрос.");
+    adw_status_page_set_title(empty, _("Ничего не найдено"));
+    adw_status_page_set_description(empty, _("Попробуйте изменить запрос."));
     gtk_stack_add_named(sv->state_stack, GTK_WIDGET(empty), "empty");
 
     gtk_stack_add_named(sv->state_stack, scroll, "results");
@@ -1596,7 +1597,7 @@ SearchView *search_view_new(Player *player, AdwOverlaySplitView *split_view) {
     /* Заголовок с полем поиска. */
     GtkWidget *hb = ui_create_content_header(split_view);
     sv->entry = GTK_SEARCH_ENTRY(gtk_search_entry_new());
-    gtk_search_entry_set_placeholder_text(sv->entry, "Поиск в медиатеке…");
+    gtk_search_entry_set_placeholder_text(sv->entry, _("Поиск в медиатеке…"));
     gtk_widget_set_hexpand(GTK_WIDGET(sv->entry), TRUE);
     g_signal_connect(sv->entry, "search-changed", G_CALLBACK(on_search_changed), sv);
     g_signal_connect(sv->entry, "activate", G_CALLBACK(on_entry_activate), sv);
@@ -1605,7 +1606,7 @@ SearchView *search_view_new(Player *player, AdwOverlaySplitView *split_view) {
 
     GtkWidget *back = gtk_button_new_from_icon_name("go-previous-symbolic");
     gtk_widget_add_css_class(back, "flat");
-    gtk_widget_set_tooltip_text(back, "Назад");
+    gtk_widget_set_tooltip_text(back, _("Назад"));
     g_signal_connect(back, "clicked", G_CALLBACK(on_back_clicked), sv);
     adw_header_bar_pack_start(ADW_HEADER_BAR(hb), back);
 
@@ -1615,7 +1616,7 @@ SearchView *search_view_new(Player *player, AdwOverlaySplitView *split_view) {
     adw_toolbar_view_add_top_bar(tv, hb);
     adw_toolbar_view_set_content(tv, GTK_WIDGET(sv->state_stack));
 
-    sv->root = adw_navigation_page_new(GTK_WIDGET(tv), "Поиск");
+    sv->root = adw_navigation_page_new(GTK_WIDGET(tv), _("Поиск"));
     sv->nav = ADW_NAVIGATION_VIEW(adw_navigation_view_new());
     adw_navigation_view_add(sv->nav, sv->root);
 

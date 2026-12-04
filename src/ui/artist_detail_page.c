@@ -6,6 +6,7 @@
 #include "track_menu.h"
 #include "ui_helpers.h"
 
+#include <glib/gi18n.h>
 #include <string.h>
 
 #define HERO_COVER_SIZE 180
@@ -37,7 +38,7 @@ static GtkWidget *create_album_card(const char *album, const char *album_artist,
     gtk_widget_set_size_request(box, CARD_COVER_SIZE + 12, -1);
     gtk_box_append(GTK_BOX(box), ui_create_cover_widget(cover_path, CARD_COVER_SIZE));
 
-    GtkWidget *title = gtk_label_new(album ? album : "");
+    GtkWidget *title = gtk_label_new(album ? track_display_album(album) : "");
     gtk_label_set_xalign(GTK_LABEL(title), 0.0f);
     gtk_label_set_ellipsize(GTK_LABEL(title), PANGO_ELLIPSIZE_END);
     gtk_label_set_max_width_chars(GTK_LABEL(title), (CARD_COVER_SIZE + 12) / 8);
@@ -65,13 +66,11 @@ static GtkWidget *create_album_card(const char *album, const char *album_artist,
 
 /* ===== заголовок-раздел с горизонтальной полкой карточек ===== */
 
-/* Числовая форма русского существительного (1 трек, 2 трека, 5 треков). */
-static const char *plural_form(guint n, const char *one, const char *few, const char *many) {
-    guint n10 = n % 10;
-    guint n100 = n % 100;
-    if (n10 == 1 && n100 != 11) return one;
-    if (n10 >= 2 && n10 <= 4 && !(n100 >= 12 && n100 <= 14)) return few;
-    return many;
+/* Подставляет число в уже выбранную форму существительного: форму даёт
+ * ngettext() в точке вызова, чтобы xgettext видел обе строки (единственное и
+ * множественное) и переводы содержали правильные числовые формы. */
+static char *format_amount(guint n, const char *fmt) {
+    return g_strdup_printf(fmt, n);
 }
 
 /* Суммарная длительность альбома парой крупнейших единиц: «X дней, Y часов»,
@@ -83,19 +82,31 @@ static char *format_total_duration(guint seconds) {
     guint mins  = (seconds % 3600) / 60;
     guint secs  = seconds % 60;
 
-    if (days > 0)
-        return g_strdup_printf("%u %s, %u %s",
-                               days, plural_form(days, "день", "дня", "дней"),
-                               hours, plural_form(hours, "час", "часа", "часов"));
-    if (hours > 0)
-        return g_strdup_printf("%u %s, %u %s",
-                               hours, plural_form(hours, "час", "часа", "часов"),
-                               mins, plural_form(mins, "минута", "минуты", "минут"));
-    if (mins > 0)
-        return g_strdup_printf("%u %s, %u %s",
-                               mins, plural_form(mins, "минута", "минуты", "минут"),
-                               secs, plural_form(secs, "секунда", "секунды", "секунд"));
-    return g_strdup_printf("%u %s", secs, plural_form(secs, "секунда", "секунды", "секунд"));
+    if (days > 0) {
+        char *d = format_amount(days, ngettext("%u день", "%u дней", days));
+        char *h = format_amount(hours, ngettext("%u час", "%u часов", hours));
+        char *out = g_strdup_printf("%s, %s", d, h);
+        g_free(d);
+        g_free(h);
+        return out;
+    }
+    if (hours > 0) {
+        char *h = format_amount(hours, ngettext("%u час", "%u часов", hours));
+        char *m = format_amount(mins, ngettext("%u минута", "%u минут", mins));
+        char *out = g_strdup_printf("%s, %s", h, m);
+        g_free(h);
+        g_free(m);
+        return out;
+    }
+    if (mins > 0) {
+        char *m = format_amount(mins, ngettext("%u минута", "%u минут", mins));
+        char *s = format_amount(secs, ngettext("%u секунда", "%u секунд", secs));
+        char *out = g_strdup_printf("%s, %s", m, s);
+        g_free(m);
+        g_free(s);
+        return out;
+    }
+    return format_amount(secs, ngettext("%u секунда", "%u секунд", secs));
 }
 
 /* Число с разделителем разрядов тонким пробелом: 1234567 -> «1 234 567». */
@@ -128,7 +139,7 @@ static GtkWidget *build_section_header(const char *title, GtkWidget **out_showal
     gtk_widget_set_valign(btn, GTK_ALIGN_CENTER);
 
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    GtkWidget *slbl = gtk_label_new("Показать все");
+    GtkWidget *slbl = gtk_label_new(_("Показать все"));
     gtk_widget_add_css_class(slbl, "dim-label");
     GtkWidget *arrow = gtk_image_new_from_icon_name("go-next-symbolic");
     gtk_widget_add_css_class(arrow, "dim-label");
@@ -199,7 +210,7 @@ static GtkWidget *create_popular_row(Player *player, Track *t, guint number,
                                      guint index_in_bucket, const char *playing_uri) {
     AdwActionRow *row = ADW_ACTION_ROW(adw_action_row_new());
     adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(row), FALSE);
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), t->title ? t->title : "Без названия");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), t->title ? t->title : _("Без названия"));
     adw_action_row_set_title_lines(row, 1);
 
     const char *sub = track_is_single(t) ? t->artist : t->album;
@@ -230,7 +241,7 @@ static GtkWidget *create_popular_row(Player *player, Track *t, guint number,
     gtk_widget_add_css_class(plays_lbl, "numeric");
     gtk_box_append(GTK_BOX(plays_box), plays_icon);
     gtk_box_append(GTK_BOX(plays_box), plays_lbl);
-    gtk_widget_set_tooltip_text(plays_box, "Прослушиваний");
+    gtk_widget_set_tooltip_text(plays_box, _("Прослушиваний"));
     adw_action_row_add_suffix(row, plays_box);
 
     gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(row), TRUE);
@@ -570,7 +581,7 @@ static void on_album_row_activated(GtkListBox *box, GtkListBoxRow *row, gpointer
 static GtkWidget *create_album_entry_row(AlbumEntry *e) {
     AdwActionRow *row = ADW_ACTION_ROW(adw_action_row_new());
     adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(row), FALSE);
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), e->album ? e->album : "Без названия");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), e->album ? track_display_album(e->album) : _("Без названия"));
     adw_action_row_set_title_lines(row, 2);
 
     if (e->cover && *e->cover) {
@@ -628,7 +639,7 @@ static GtkWidget *create_album_header_row(AlbumEntry *e) {
     gtk_widget_set_valign(meta, GTK_ALIGN_CENTER);
     gtk_widget_set_hexpand(meta, TRUE);
 
-    GtkWidget *title = gtk_label_new(e->album ? e->album : "Без названия");
+    GtkWidget *title = gtk_label_new(e->album ? track_display_album(e->album) : _("Без названия"));
     gtk_label_set_xalign(GTK_LABEL(title), 0.0f);
     gtk_label_set_ellipsize(GTK_LABEL(title), PANGO_ELLIPSIZE_END);
     gtk_widget_add_css_class(title, "title-4");
@@ -684,8 +695,8 @@ static GtkWidget *create_discog_disc_separator(guint disc, const char *subtitle)
     gtk_widget_set_margin_end(box, 12);
 
     char *text = (subtitle && *subtitle)
-        ? g_strdup_printf("Диск %u · %s", disc > 0 ? disc : 1, subtitle)
-        : g_strdup_printf("Диск %u", disc > 0 ? disc : 1);
+        ? g_strdup_printf(_("Диск %u · %s"), disc > 0 ? disc : 1, subtitle)
+        : g_strdup_printf(_("Диск %u"), disc > 0 ? disc : 1);
     GtkWidget *lbl = gtk_label_new(text);
     g_free(text);
     gtk_label_set_xalign(GTK_LABEL(lbl), 0.0f);
@@ -724,7 +735,7 @@ static GtkWidget *create_discog_track_row(Player *player, Track *t, guint flat_i
                                           const char *playing_uri, const char *artist) {
     AdwActionRow *row = ADW_ACTION_ROW(adw_action_row_new());
     adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(row), FALSE);
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), t->title ? t->title : "Без названия");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), t->title ? t->title : _("Без названия"));
     adw_action_row_set_title_lines(row, 1);
 
     if (track_is_single(t)) {
@@ -919,7 +930,7 @@ static void on_discog_sort_toggled(GtkToggleButton *btn, gpointer user_data) {
         GTK_IMAGE(g_object_get_data(G_OBJECT(btn), "icon")),
         pg->desc ? "view-sort-descending-symbolic" : "view-sort-ascending-symbolic");
     gtk_widget_set_tooltip_text(GTK_WIDGET(btn),
-                                pg->desc ? "Сначала новые" : "Сначала старые");
+                                pg->desc ? _("Сначала новые") : _("Сначала старые"));
     discography_rebuild(pg);
 }
 
@@ -941,7 +952,7 @@ static void push_discography_page(Player *player, AdwNavigationView *nav,
     /* Фильтр по типам релизов: Альбомы / EP / Синглы + «Все». */
     GtkWidget *filter_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_widget_add_css_class(filter_bar, "linked");
-    const char *labels[] = { "Все", "Альбомы", "EP", "Синглы" };
+    const char *labels[] = { _("Все"), _("Альбомы"), "EP", _("Синглы") };
     GtkToggleButton *first = NULL;
     for (int i = 0; i < 4; i++) {
         GtkWidget *btn = gtk_toggle_button_new_with_label(labels[i]);
@@ -961,7 +972,7 @@ static void push_discography_page(Player *player, AdwNavigationView *nav,
     GtkWidget *sort_icon = gtk_image_new_from_icon_name("view-sort-descending-symbolic");
     gtk_button_set_child(GTK_BUTTON(sort_btn), sort_icon);
     gtk_widget_add_css_class(sort_btn, "flat");
-    gtk_widget_set_tooltip_text(sort_btn, "Сначала новые");
+    gtk_widget_set_tooltip_text(sort_btn, _("Сначала новые"));
     g_object_set_data(G_OBJECT(sort_btn), "icon", sort_icon);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(sort_btn), TRUE);
     g_signal_connect(sort_btn, "toggled", G_CALLBACK(on_discog_sort_toggled), pg);
@@ -977,7 +988,7 @@ static void push_discography_page(Player *player, AdwNavigationView *nav,
     gtk_box_append(GTK_BOX(toolbar), spacer);
     gtk_box_append(GTK_BOX(toolbar), sort_btn);
 
-    pg->empty_lbl = gtk_label_new("Нет релизов выбранного типа.");
+    pg->empty_lbl = gtk_label_new(_("Нет релизов выбранного типа."));
     gtk_widget_add_css_class(pg->empty_lbl, "dim-label");
     gtk_widget_set_margin_top(pg->empty_lbl, 24);
     gtk_widget_set_halign(pg->empty_lbl, GTK_ALIGN_CENTER);
@@ -1014,7 +1025,7 @@ static void push_discography_page(Player *player, AdwNavigationView *nav,
     adw_toolbar_view_add_top_bar(tv, GTK_WIDGET(hb));
     adw_toolbar_view_set_content(tv, scroll);
 
-    char *page_title = g_strdup_printf("Дискография · %s", artist);
+    char *page_title = g_strdup_printf(_("Дискография · %s"), artist);
     AdwNavigationPage *page = adw_navigation_page_new(GTK_WIDGET(tv), page_title);
     g_free(page_title);
 
@@ -1060,7 +1071,7 @@ static void push_all_tracks_page(Player *player, AdwNavigationView *nav,
     adw_toolbar_view_add_top_bar(tv, GTK_WIDGET(hb));
     adw_toolbar_view_set_content(tv, track_list_get_widget(tl));
 
-    char *page_title = g_strdup_printf("Все треки · %s", artist);
+    char *page_title = g_strdup_printf(_("Все треки · %s"), artist);
     AdwNavigationPage *page = adw_navigation_page_new(GTK_WIDGET(tv), page_title);
     g_free(page_title);
 
@@ -1100,7 +1111,7 @@ static void push_features_page(AdwNavigationView *nav, GPtrArray *all_tracks,
     adw_toolbar_view_add_top_bar(tv, GTK_WIDGET(hb));
     adw_toolbar_view_set_content(tv, scroll);
 
-    char *page_title = g_strdup_printf("С участием · %s", artist);
+    char *page_title = g_strdup_printf(_("С участием · %s"), artist);
     AdwNavigationPage *page = adw_navigation_page_new(GTK_WIDGET(tv), page_title);
     g_free(page_title);
 
@@ -1214,7 +1225,7 @@ AdwNavigationPage *artist_detail_page_create(AdwNavigationView *nav,
     gtk_widget_set_valign(meta, GTK_ALIGN_CENTER);
     gtk_widget_set_hexpand(meta, TRUE);
 
-    GtkWidget *kind_lbl = gtk_label_new("Исполнитель");
+    GtkWidget *kind_lbl = gtk_label_new(_("Исполнитель"));
     gtk_label_set_xalign(GTK_LABEL(kind_lbl), 0.0f);
     gtk_widget_add_css_class(kind_lbl, "dim-label");
     gtk_widget_add_css_class(kind_lbl, "caption-heading");
@@ -1227,7 +1238,7 @@ AdwNavigationPage *artist_detail_page_create(AdwNavigationView *nav,
     gtk_widget_add_css_class(title_lbl, "title-1");
     gtk_box_append(GTK_BOX(meta), title_lbl);
 
-    char *counts = g_strdup_printf("%u трек(ов) · %u альбом(ов)",
+    char *counts = g_strdup_printf(_("%u трек(ов) · %u альбом(ов)"),
                                    artist_tracks->len, own_entries->len);
     GtkWidget *counts_lbl = gtk_label_new(counts);
     g_free(counts);
@@ -1236,7 +1247,7 @@ AdwNavigationPage *artist_detail_page_create(AdwNavigationView *nav,
     gtk_box_append(GTK_BOX(meta), counts_lbl);
 
     GtkWidget *play_btn = gtk_button_new_from_icon_name("media-playback-start-symbolic");
-    gtk_widget_set_tooltip_text(play_btn, "Воспроизвести");
+    gtk_widget_set_tooltip_text(play_btn, _("Воспроизвести"));
     gtk_widget_set_halign(play_btn, GTK_ALIGN_START);
     gtk_widget_add_css_class(play_btn, "suggested-action");
     gtk_widget_add_css_class(play_btn, "circular");
@@ -1290,7 +1301,7 @@ AdwNavigationPage *artist_detail_page_create(AdwNavigationView *nav,
     g_ptr_array_sort_with_data(popular_all, compare_popular, NULL);
 
     GtkWidget *pop_showall = NULL;
-    gtk_box_append(GTK_BOX(vbox), build_section_header("Популярное", &pop_showall));
+    gtk_box_append(GTK_BOX(vbox), build_section_header(_("Популярное"), &pop_showall));
     g_signal_connect(pop_showall, "clicked", G_CALLBACK(on_show_all_popular), st);
 
     GtkListBox *pop_list = GTK_LIST_BOX(gtk_list_box_new());
@@ -1313,7 +1324,7 @@ AdwNavigationPage *artist_detail_page_create(AdwNavigationView *nav,
      * отдельной странице по кнопке «Показать все». */
     if (own_entries->len > 0) {
         GtkWidget *disc_showall = NULL;
-        gtk_box_append(GTK_BOX(vbox), build_section_header("Дискография", &disc_showall));
+        gtk_box_append(GTK_BOX(vbox), build_section_header(_("Дискография"), &disc_showall));
         g_signal_connect(disc_showall, "clicked", G_CALLBACK(on_show_all_discography), st);
 
         GPtrArray *newest = g_ptr_array_new();
@@ -1341,7 +1352,7 @@ AdwNavigationPage *artist_detail_page_create(AdwNavigationView *nav,
     if (features->len > 0) {
         GtkWidget *row = NULL;
         GtkWidget *feat_showall = NULL;
-        GtkWidget *section = shelf_new("С участием", &row, &feat_showall);
+        GtkWidget *section = shelf_new(_("С участием"), &row, &feat_showall);
         g_signal_connect(feat_showall, "clicked", G_CALLBACK(on_show_all_features), st);
         for (guint i = 0; i < features->len; i++) {
             AlbumCard *ac = g_ptr_array_index(features, i);

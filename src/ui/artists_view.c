@@ -7,6 +7,7 @@
 #include "track_menu.h"
 #include "ui_helpers.h"
 #include "view_controls.h"
+#include <glib/gi18n.h>
 
 #define TYPE_ARTIST_ITEM (artist_item_get_type())
 G_DECLARE_FINAL_TYPE(ArtistItem, artist_item, MC, ARTIST_ITEM, GObject)
@@ -226,7 +227,7 @@ ArtistsView *artists_view_new(Player *player, AdwOverlaySplitView *split_view, A
     arv->controls = view_controls_new(FALSE, on_controls_changed, arv);
 
     MediaBrowserConfig cfg = {
-        .title_col_name = "Исполнитель",
+        .title_col_name = _("Исполнитель"),
         .subtitle_col_name = NULL,
         .date_col_name = NULL,
         .get_title = get_item_name,
@@ -249,9 +250,9 @@ ArtistsView *artists_view_new(Player *player, AdwOverlaySplitView *split_view, A
     adw_toolbar_view_set_content(tv, media_browser_get_widget(arv->browser));
 
     AdwNavigationPage *root = adw_navigation_page_new(
-        GTK_WIDGET(tv), arv->liked_only ? "Любимые артисты"
-                           : arv->album_only ? "Артисты альбомов"
-                                             : "Исполнители");
+        GTK_WIDGET(tv), arv->liked_only ? _("Любимые артисты")
+                           : arv->album_only ? _("Артисты альбомов")
+                                             : _("Исполнители"));
     arv->nav = ADW_NAVIGATION_VIEW(adw_navigation_view_new());
     arv->root = root;
     adw_navigation_view_add(arv->nav, root);

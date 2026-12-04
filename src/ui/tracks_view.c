@@ -4,6 +4,7 @@
 #include "track_list.h"
 #include "ui_helpers.h"
 #include "view_controls.h"
+#include <glib/gi18n.h>
 
 struct _TracksView {
     Player *player;
@@ -78,7 +79,7 @@ TracksView *tracks_view_new(Player *player, AdwOverlaySplitView *split_view,
     adw_toolbar_view_set_content(toolbar_view, track_list_get_widget(tv->list));
 
     AdwNavigationPage *root = adw_navigation_page_new(GTK_WIDGET(toolbar_view),
-                                                      singles_only ? "Синглы" : "Треки");
+                                                      singles_only ? _("Синглы") : _("Треки"));
     /* Список треков участвует в подсветке играющего трека. */
     g_object_set_data(G_OBJECT(root), "playing-tracklist", tv->list);
     tv->root = root;

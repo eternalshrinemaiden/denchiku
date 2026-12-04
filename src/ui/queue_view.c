@@ -1,5 +1,6 @@
 #include "queue_view.h"
 #include "track_list.h"
+#include <glib/gi18n.h>
 
 /* Фон очереди должен совпадать с фоном её заголовка. Заголовок (titlebar-стиль)
  * прозрачен и показывает фон боковой панели (@sidebar_bg_color), поэтому список
@@ -85,7 +86,7 @@ QueueView *queue_view_new(Player *player, gboolean embedded) {
 
     AdwHeaderBar *hb = ADW_HEADER_BAR(adw_header_bar_new());
     adw_header_bar_set_show_start_title_buttons(hb, FALSE);
-    adw_header_bar_set_title_widget(hb, GTK_WIDGET(adw_window_title_new("Очередь", NULL)));
+    adw_header_bar_set_title_widget(hb, GTK_WIDGET(adw_window_title_new(_("Очередь"), NULL)));
     /* Панель стоит у правого края окна, поэтому AdwHeaderBar сам покажет
      * нативную кнопку закрытия окна в конце заголовка. Во встроенной панели
      * (внутри развёрнутого плеера) системные кнопки окна не нужны. */
@@ -95,7 +96,7 @@ QueueView *queue_view_new(Player *player, gboolean embedded) {
 
     GtkWidget *clear_btn = gtk_button_new_from_icon_name("edit-clear-all-symbolic");
     gtk_widget_add_css_class(clear_btn, "flat");
-    gtk_widget_set_tooltip_text(clear_btn, "Очистить очередь");
+    gtk_widget_set_tooltip_text(clear_btn, _("Очистить очередь"));
     g_signal_connect(clear_btn, "clicked", G_CALLBACK(on_clear_queue), qv);
     adw_header_bar_pack_start(hb, clear_btn);
 
@@ -103,7 +104,7 @@ QueueView *queue_view_new(Player *player, gboolean embedded) {
     adw_toolbar_view_add_top_bar(tv, GTK_WIDGET(hb));
     adw_toolbar_view_set_content(tv, track_list_get_widget(qv->list));
 
-    qv->widget = GTK_WIDGET(adw_navigation_page_new(GTK_WIDGET(tv), "Очередь"));
+    qv->widget = GTK_WIDGET(adw_navigation_page_new(GTK_WIDGET(tv), _("Очередь")));
     return qv;
 }
 

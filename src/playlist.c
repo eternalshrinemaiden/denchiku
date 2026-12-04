@@ -1,6 +1,7 @@
 #include "playlist.h"
 #include "settings.h"
 #include <gio/gio.h>
+#include <glib/gi18n.h>
 #include <glib/gstdio.h>
 
 #define FAVORITE_FILE "favorites.m3u8"
@@ -59,8 +60,11 @@ static Playlist *make_playlist(const char *path, const char *fav_path) {
     char *dot = g_strrstr(base, ".");
     if (dot) *dot = '\0';
 
-    const char *fallback = pl->favorite ? "Любимые треки" : base;
-    pl->name = read_playlist_name(path, fallback);
+    /* Имя «Любимых треков» показываем переведённым, а не взятым из заголовка
+     * файла: сам файл остаётся с русским "#PLAYLIST:" для совместимости. Для
+     * остальных плейлистов имя берётся из заголовка, иначе — из имени файла. */
+    pl->name = pl->favorite ? g_strdup(_("Любимые треки"))
+                            : read_playlist_name(path, base);
     g_free(base);
     return pl;
 }
@@ -224,8 +228,8 @@ GPtrArray *playlist_load_uris(const Playlist *pl) {
 static Track *track_from_uri(const char *uri) {
     char *fs = g_filename_from_uri(uri, NULL, NULL);
     char *base = fs ? g_path_get_basename(fs) : g_strdup(uri);
-    Track *t = track_new(uri, base, "Неизвестный исполнитель", TRACK_UNKNOWN_ALBUM,
-                         NULL, "Без жанра", 0, 0, NULL, NULL, NULL, 0);
+    Track *t = track_new(uri, base, _("Неизвестный исполнитель"), TRACK_UNKNOWN_ALBUM,
+                         NULL, _("Без жанра"), 0, 0, NULL, NULL, NULL, 0);
     g_free(base);
     g_free(fs);
     return t;

@@ -1,5 +1,6 @@
 #include "track_list.h"
 #include "ui_helpers.h"
+#include <glib/gi18n.h>
 
 /* ===== лёгкая обёртка над треком для модели =====
  * Пользуется тем же Track*, что и источник списка (объекты общие), поэтому
@@ -672,7 +673,7 @@ static void artist_bind(GtkListItemFactory *factory, GtkListItem *li, gpointer u
 static void album_bind(GtkListItemFactory *factory, GtkListItem *li, gpointer user_data) {
     (void)factory; (void)user_data;
     Track *t = DENCHIKU_TRACK_ITEM(gtk_list_item_get_item(li))->track;
-    gtk_label_set_text(GTK_LABEL(gtk_list_item_get_child(li)), t && t->album ? t->album : "");
+    gtk_label_set_text(GTK_LABEL(gtk_list_item_get_child(li)), t && t->album ? track_display_album(t->album) : "");
 }
 
 static void year_bind(GtkListItemFactory *factory, GtkListItem *li, gpointer user_data) {
@@ -989,7 +990,7 @@ static void build_detailed(TrackList *tl) {
     g_signal_connect(ft, "setup", G_CALLBACK(title_setup), tl);
     g_signal_connect(ft, "bind", G_CALLBACK(title_bind), tl);
     g_signal_connect(ft, "unbind", G_CALLBACK(title_unbind), tl);
-    GtkColumnViewColumn *title_col = gtk_column_view_column_new("Название", ft);
+    GtkColumnViewColumn *title_col = gtk_column_view_column_new(_("Название"), ft);
     gtk_column_view_column_set_expand(title_col, TRUE);
     gtk_column_view_column_set_resizable(title_col, TRUE);
     GtkSorter *s_title = GTK_SORTER(gtk_custom_sorter_new(cmp_title, NULL, NULL));
@@ -999,23 +1000,23 @@ static void build_detailed(TrackList *tl) {
     tl->title_col = title_col;
 
     GtkSorter *s_artist = GTK_SORTER(gtk_custom_sorter_new(cmp_artist, NULL, NULL));
-    tl->artist_col = add_text_column(tl, "Исполнитель", G_CALLBACK(artist_bind), s_artist);
+    tl->artist_col = add_text_column(tl, _("Исполнитель"), G_CALLBACK(artist_bind), s_artist);
     g_object_unref(s_artist);
 
     GtkSorter *s_album = GTK_SORTER(gtk_custom_sorter_new(cmp_album, NULL, NULL));
-    add_text_column(tl, "Альбом", G_CALLBACK(album_bind), s_album);
+    add_text_column(tl, _("Альбом"), G_CALLBACK(album_bind), s_album);
     g_object_unref(s_album);
 
     /* Год. */
     GtkSorter *s_year = GTK_SORTER(gtk_custom_sorter_new(cmp_year, NULL, NULL));
-    tl->year_col = add_text_column(tl, "Год", G_CALLBACK(year_bind), s_year);
+    tl->year_col = add_text_column(tl, _("Год"), G_CALLBACK(year_bind), s_year);
     g_object_unref(s_year);
 
     /* Длительность — в шапке значок часов вместо слова. */
     GtkListItemFactory *fd = gtk_signal_list_item_factory_new();
     g_signal_connect(fd, "setup", G_CALLBACK(duration_setup), NULL);
     g_signal_connect(fd, "bind", G_CALLBACK(duration_bind), NULL);
-    GtkColumnViewColumn *dur_col = gtk_column_view_column_new("Длительность", fd);
+    GtkColumnViewColumn *dur_col = gtk_column_view_column_new(_("Длительность"), fd);
     gtk_column_view_column_set_fixed_width(dur_col, 88);
     gtk_column_view_column_set_resizable(dur_col, TRUE);
     GtkSorter *s_dur = GTK_SORTER(gtk_custom_sorter_new(cmp_duration, NULL, NULL));

@@ -2,6 +2,7 @@
 #include "cache.h"
 #include "settings.h"
 #include "track.h"
+#include <glib/gi18n.h>
 #include <gst/gst.h>
 #include <gst/pbutils/pbutils.h>
 
@@ -264,7 +265,7 @@ Track *scanner_discover_file(GstDiscoverer *discoverer, const char *filepath) {
             title = g_path_get_basename(filepath);
 
         if (!tags || !gst_tag_list_get_string(tags, GST_TAG_ARTIST, &artist))
-            artist = g_strdup("Неизвестный исполнитель");
+            artist = g_strdup(_("Неизвестный исполнитель"));
 
         if (!tags || !gst_tag_list_get_string(tags, GST_TAG_ALBUM, &album))
             album = g_strdup(TRACK_UNKNOWN_ALBUM);
@@ -273,7 +274,7 @@ Track *scanner_discover_file(GstDiscoverer *discoverer, const char *filepath) {
             album_artist = g_strdup(artist);
 
         if (!tags || !gst_tag_list_get_string(tags, GST_TAG_GENRE, &genre))
-            genre = g_strdup("Без жанра");
+            genre = g_strdup(_("Без жанра"));
 
         if (tags) {
             gst_tag_list_get_uint(tags, GST_TAG_TRACK_NUMBER, &track_number);

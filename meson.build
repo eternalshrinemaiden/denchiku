@@ -59,6 +59,16 @@ deps = [
   dependency('gdk-pixbuf-2.0'),
 ]
 
+# Локализация: строки в исходниках — русские, английский и немецкий лежат в
+# po/. Исходные строки остаются msgid'ами, а переводы подбираются из установленных
+# каталогов locale. GETTEXT_PACKAGE нужен glib/gi18n.h, LOCALEDIR — bindtextdomain.
+i18n = import('i18n')
+add_project_arguments(
+  '-DGETTEXT_PACKAGE="denchiku"',
+  '-DLOCALEDIR="@0@"'.format(get_option('prefix') / get_option('localedir')),
+  language: 'c',
+)
+
 inc = include_directories('src', 'src/ui')
 
 gnome = import('gnome')
@@ -130,3 +140,5 @@ install_data('data/org.svyata.denchiku.metainfo.xml',
 install_data('data/icons/org.svyata.denchiku.svg',
   install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps',
 )
+
+subdir('po')

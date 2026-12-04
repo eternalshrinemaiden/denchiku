@@ -5,6 +5,7 @@
 #include "ui_helpers.h"
 
 #include <adwaita.h>
+#include <glib/gi18n.h>
 
 /* Диалог «Сведения» показывает метаданные трека: сверху «альбомные» теги,
  * ниже (через разделитель) — «трековые», справа — обложка фиксированного
@@ -63,21 +64,21 @@ static void set_value_num(TrackInfo *ti, FieldId id, guint value) {
 /* Группа «альбомных» тегов. */
 static GtkWidget *build_album_group(TrackInfo *ti) {
     AdwPreferencesGroup *group = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
-    adw_preferences_group_add(group, make_info_row("Альбом", &ti->values[FIELD_ALBUM]));
-    adw_preferences_group_add(group, make_info_row("Исполнитель альбома", &ti->values[FIELD_ALBUM_ARTIST]));
-    adw_preferences_group_add(group, make_info_row("Год", &ti->values[FIELD_YEAR]));
-    adw_preferences_group_add(group, make_info_row("Жанр", &ti->values[FIELD_GENRE]));
+    adw_preferences_group_add(group, make_info_row(_("Альбом"), &ti->values[FIELD_ALBUM]));
+    adw_preferences_group_add(group, make_info_row(_("Исполнитель альбома"), &ti->values[FIELD_ALBUM_ARTIST]));
+    adw_preferences_group_add(group, make_info_row(_("Год"), &ti->values[FIELD_YEAR]));
+    adw_preferences_group_add(group, make_info_row(_("Жанр"), &ti->values[FIELD_GENRE]));
     return GTK_WIDGET(group);
 }
 
 /* Группа «трековых» тегов. */
 static GtkWidget *build_track_group(TrackInfo *ti) {
     AdwPreferencesGroup *group = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
-    adw_preferences_group_add(group, make_info_row("Название", &ti->values[FIELD_TITLE]));
-    adw_preferences_group_add(group, make_info_row("Исполнитель", &ti->values[FIELD_ARTIST]));
-    adw_preferences_group_add(group, make_info_row("Номер трека", &ti->values[FIELD_TRACK]));
-    adw_preferences_group_add(group, make_info_row("Номер диска", &ti->values[FIELD_DISC]));
-    adw_preferences_group_add(group, make_info_row("Название диска", &ti->values[FIELD_DISC_SUBTITLE]));
+    adw_preferences_group_add(group, make_info_row(_("Название"), &ti->values[FIELD_TITLE]));
+    adw_preferences_group_add(group, make_info_row(_("Исполнитель"), &ti->values[FIELD_ARTIST]));
+    adw_preferences_group_add(group, make_info_row(_("Номер трека"), &ti->values[FIELD_TRACK]));
+    adw_preferences_group_add(group, make_info_row(_("Номер диска"), &ti->values[FIELD_DISC]));
+    adw_preferences_group_add(group, make_info_row(_("Название диска"), &ti->values[FIELD_DISC_SUBTITLE]));
     return GTK_WIDGET(group);
 }
 
@@ -142,7 +143,7 @@ static GtkWidget *build_content(TrackInfo *ti, Track *t) {
 static void fill_values(TrackInfo *ti, Track *t) {
     set_value(ti, FIELD_TITLE, t->title);
     set_value(ti, FIELD_ARTIST, t->artist);
-    set_value(ti, FIELD_ALBUM, t->album);
+    set_value(ti, FIELD_ALBUM, track_display_album(t->album));
     set_value(ti, FIELD_ALBUM_ARTIST, t->album_artist);
     set_value(ti, FIELD_GENRE, t->genre);
     set_value(ti, FIELD_DISC_SUBTITLE, t->disc_subtitle);
@@ -165,9 +166,9 @@ static void on_edit_tags_clicked(GtkButton *btn, gpointer data) {
     g_ptr_array_unref(uris);
 
     if (!ok) {
-        AdwDialog *alert = adw_alert_dialog_new("Не удалось открыть редактор тегов",
+        AdwDialog *alert = adw_alert_dialog_new(_("Не удалось открыть редактор тегов"),
                                                 err ? err->message : NULL);
-        adw_alert_dialog_add_response(ADW_ALERT_DIALOG(alert), "ok", "Ок");
+        adw_alert_dialog_add_response(ADW_ALERT_DIALOG(alert), "ok", _("Ок"));
         adw_dialog_present(alert, GTK_WIDGET(ti->parent));
     }
     if (err) g_error_free(err);
@@ -207,7 +208,7 @@ void track_info_dialog_present(GtkWindow *parent, Track *track) {
     /* Кнопка правки тегов во внешнем редакторе. */
     GtkWidget *edit_btn = gtk_button_new_from_icon_name("document-edit-symbolic");
     gtk_widget_add_css_class(edit_btn, "flat");
-    gtk_widget_set_tooltip_text(edit_btn, "Редактировать теги");
+    gtk_widget_set_tooltip_text(edit_btn, _("Редактировать теги"));
     g_signal_connect(edit_btn, "clicked", G_CALLBACK(on_edit_tags_clicked), ti);
     gtk_header_bar_pack_end(GTK_HEADER_BAR(hb), edit_btn);
 

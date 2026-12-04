@@ -18,6 +18,8 @@
 #include "view_controls.h"
 #include "watcher.h"
 
+#include <glib/gi18n.h>
+
 typedef struct {
     LibraryView *library_view;
     PlaylistsView *playlists_view;
@@ -207,9 +209,9 @@ static void on_album_edit_tags(GPtrArray *tracks, gpointer user_data) {
     g_ptr_array_unref(uris);
 
     if (!ok) {
-        AdwDialog *alert = adw_alert_dialog_new("Не удалось открыть редактор тегов",
+        AdwDialog *alert = adw_alert_dialog_new(_("Не удалось открыть редактор тегов"),
                                                 err ? err->message : NULL);
-        adw_alert_dialog_add_response(ADW_ALERT_DIALOG(alert), "ok", "Ок");
+        adw_alert_dialog_add_response(ADW_ALERT_DIALOG(alert), "ok", _("Ок"));
         adw_dialog_present(alert, ws->window);
     }
     if (err) g_error_free(err);
@@ -284,7 +286,7 @@ static void on_shortcuts_action(GSimpleAction *action, GVariant *param, gpointer
     (void)param;
     GtkWindow *win = GTK_WINDOW(user_data);
 
-    GtkBuilder *builder = gtk_builder_new_from_string(
+    char *shortcuts_xml = g_strdup_printf(
         "<interface>"
         "  <object class='GtkShortcutsWindow' id='shortcuts'>"
         "    <property name='modal'>1</property>"
@@ -293,34 +295,34 @@ static void on_shortcuts_action(GSimpleAction *action, GVariant *param, gpointer
         "        <property name='section-name'>shortcuts</property>"
         "        <child>"
         "          <object class='GtkShortcutsGroup'>"
-        "            <property name='title'>Общие</property>"
+        "            <property name='title'>%s</property>"
         "            <child>"
         "              <object class='GtkShortcutsShortcut'>"
-        "                <property name='title'>Обновить медиатеку</property>"
+        "                <property name='title'>%s</property>"
         "                <property name='accelerator'>F5 &lt;Primary&gt;r</property>"
         "              </object>"
         "            </child>"
         "            <child>"
         "              <object class='GtkShortcutsShortcut'>"
-        "                <property name='title'>Поиск по медиатеке</property>"
+        "                <property name='title'>%s</property>"
         "                <property name='accelerator'>&lt;Primary&gt;f</property>"
         "              </object>"
         "            </child>"
         "            <child>"
         "              <object class='GtkShortcutsShortcut'>"
-        "                <property name='title'>Комбинации клавиш</property>"
+        "                <property name='title'>%s</property>"
         "                <property name='accelerator'>&lt;Primary&gt;question</property>"
         "              </object>"
         "            </child>"
         "            <child>"
         "              <object class='GtkShortcutsShortcut'>"
-        "                <property name='title'>Настройки</property>"
+        "                <property name='title'>%s</property>"
         "                <property name='accelerator'>&lt;Primary&gt;comma</property>"
         "              </object>"
         "            </child>"
         "            <child>"
         "              <object class='GtkShortcutsShortcut'>"
-        "                <property name='title'>Выйти из приложения</property>"
+        "                <property name='title'>%s</property>"
         "                <property name='accelerator'>&lt;Primary&gt;q</property>"
         "              </object>"
         "            </child>"
@@ -329,7 +331,16 @@ static void on_shortcuts_action(GSimpleAction *action, GVariant *param, gpointer
         "      </object>"
         "    </child>"
         "  </object>"
-        "</interface>", -1);
+        "</interface>",
+        _("Общие"),
+        _("Обновить медиатеку"),
+        _("Поиск по медиатеке"),
+        _("Комбинации клавиш"),
+        _("Настройки"),
+        _("Выйти из приложения"));
+
+    GtkBuilder *builder = gtk_builder_new_from_string(shortcuts_xml, -1);
+    g_free(shortcuts_xml);
 
     GtkWidget *shortcuts_win = GTK_WIDGET(gtk_builder_get_object(builder, "shortcuts"));
     gtk_window_set_transient_for(GTK_WINDOW(shortcuts_win), win);
@@ -380,7 +391,7 @@ static void on_about_action(GSimpleAction *action, GVariant *param, gpointer use
     adw_about_dialog_set_application_icon(ADW_ABOUT_DIALOG(about), "folder-music-symbolic");
     adw_about_dialog_set_version(ADW_ABOUT_DIALOG(about), "0.2.0");
     adw_about_dialog_set_comments(ADW_ABOUT_DIALOG(about),
-        "Быстрый и легкий аудиоплеер для рабочего стола GNOME на GTK 4, Libadwaita и GStreamer.");
+        _("Быстрый и легкий аудиоплеер для рабочего стола GNOME на GTK 4, Libadwaita и GStreamer."));
     adw_about_dialog_set_license_type(ADW_ABOUT_DIALOG(about), GTK_LICENSE_GPL_3_0);
 
     const char *developers[] = { "Свята Романовская", NULL };
@@ -611,10 +622,10 @@ static void on_toggle_playlist(const char *path, const char *uri, gpointer user_
     /* Трек уже в плейлисте: спрашиваем, добавить ещё раз или удалить. */
     Playlist *pl = playlist_find_by_path(playlists_view_get_playlists(ws->playlists_view),
                                          path);
-    AdwDialog *dialog = adw_alert_dialog_new("Трек уже в плейлисте",
+    AdwDialog *dialog = adw_alert_dialog_new(_("Трек уже в плейлисте"),
                                              pl ? pl->name : NULL);
-    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "add", "Добавить ещё раз");
-    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "remove", "Удалить");
+    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "add", _("Добавить ещё раз"));
+    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "remove", _("Удалить"));
     adw_alert_dialog_set_response_appearance(ADW_ALERT_DIALOG(dialog), "remove",
                                              ADW_RESPONSE_DESTRUCTIVE);
     adw_alert_dialog_set_default_response(ADW_ALERT_DIALOG(dialog), "add");
@@ -639,19 +650,19 @@ static GtkWidget *create_primary_menu_button(void) {
     GMenu *menu = g_menu_new();
 
     GMenu *section_lib = g_menu_new();
-    g_menu_append(section_lib, "Поиск", "win.search");
-    g_menu_append(section_lib, "Обновить медиатеку", "win.refresh");
+    g_menu_append(section_lib, _("Поиск"), "win.search");
+    g_menu_append(section_lib, _("Обновить медиатеку"), "win.refresh");
     g_menu_append_section(menu, NULL, G_MENU_MODEL(section_lib));
 
     GMenu *section_app = g_menu_new();
-    g_menu_append(section_app, "Настройки", "win.settings");
-    g_menu_append(section_app, "Комбинации клавиш", "win.shortcuts");
-    g_menu_append(section_app, "О приложении", "win.about");
+    g_menu_append(section_app, _("Настройки"), "win.settings");
+    g_menu_append(section_app, _("Комбинации клавиш"), "win.shortcuts");
+    g_menu_append(section_app, _("О приложении"), "win.about");
     g_menu_append_section(menu, NULL, G_MENU_MODEL(section_app));
 
     GtkWidget *menu_btn = gtk_menu_button_new();
     gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_btn), "open-menu-symbolic");
-    gtk_widget_set_tooltip_text(menu_btn, "Главное меню");
+    gtk_widget_set_tooltip_text(menu_btn, _("Главное меню"));
     gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(menu_btn), G_MENU_MODEL(menu));
     gtk_menu_button_set_primary(GTK_MENU_BUTTON(menu_btn), TRUE);
 
@@ -775,7 +786,7 @@ GtkWidget *main_window_new(AdwApplication *app, Player *player) {
 
     AdwApplicationWindow *win = ADW_APPLICATION_WINDOW(adw_application_window_new(GTK_APPLICATION(app)));
     gtk_window_set_default_size(GTK_WINDOW(win), ws->state->width, ws->state->height);
-    gtk_window_set_title(GTK_WINDOW(win), "Музыка");
+    gtk_window_set_title(GTK_WINDOW(win), _("Музыка"));
     g_object_set_data_full(G_OBJECT(win), "window-state", ws, (GDestroyNotify)window_state_free);
     ws->window = GTK_WIDGET(win);
 
@@ -811,12 +822,12 @@ GtkWidget *main_window_new(AdwApplication *app, Player *player) {
     AdwToolbarView *sidebar_tv = ADW_TOOLBAR_VIEW(adw_toolbar_view_new());
     AdwHeaderBar *sidebar_hb = ADW_HEADER_BAR(adw_header_bar_new());
     adw_header_bar_set_show_end_title_buttons(sidebar_hb, FALSE);
-    adw_header_bar_set_title_widget(sidebar_hb, GTK_WIDGET(adw_window_title_new("Музыка", NULL)));
+    adw_header_bar_set_title_widget(sidebar_hb, GTK_WIDGET(adw_window_title_new(_("Музыка"), NULL)));
 
     /* Кнопка поиска — слева от заголовка «Музыка». */
     GtkWidget *search_btn = gtk_button_new_from_icon_name("system-search-symbolic");
     gtk_widget_add_css_class(search_btn, "flat");
-    gtk_widget_set_tooltip_text(search_btn, "Поиск (Ctrl+F)");
+    gtk_widget_set_tooltip_text(search_btn, _("Поиск (Ctrl+F)"));
     g_signal_connect(search_btn, "clicked", G_CALLBACK(on_search_button_clicked), ws);
     adw_header_bar_pack_start(sidebar_hb, search_btn);
 
@@ -836,45 +847,45 @@ GtkWidget *main_window_new(AdwApplication *app, Player *player) {
 
     /* Раздел «Альбомы». */
     gtk_list_box_append(ws->sidebar_list,
-                        ui_create_sidebar_section_header("Альбомы", NULL));
-    GtkWidget *row_albums = ui_create_sidebar_row("albums", "Все альбомы", "media-optical-symbolic");
+                        ui_create_sidebar_section_header(_("Альбомы"), NULL));
+    GtkWidget *row_albums = ui_create_sidebar_row("albums", _("Все альбомы"), "media-optical-symbolic");
     gtk_list_box_append(ws->sidebar_list, row_albums);
     gtk_list_box_append(ws->sidebar_list,
-                        ui_create_sidebar_row("favorite-albums", "Любимые альбомы",
+                        ui_create_sidebar_row("favorite-albums", _("Любимые альбомы"),
                                               "denchiku-heart-filled-symbolic"));
 
     /* Раздел «Артисты». */
     gtk_list_box_append(ws->sidebar_list,
-                        ui_create_sidebar_section_header("Артисты", NULL));
-    gtk_list_box_append(ws->sidebar_list, ui_create_sidebar_row("artists", "Все артисты", "system-users-symbolic"));
+                        ui_create_sidebar_section_header(_("Артисты"), NULL));
+    gtk_list_box_append(ws->sidebar_list, ui_create_sidebar_row("artists", _("Все артисты"), "system-users-symbolic"));
     gtk_list_box_append(ws->sidebar_list,
-                        ui_create_sidebar_row("album-artists", "Артисты альбомов",
+                        ui_create_sidebar_row("album-artists", _("Артисты альбомов"),
                                               "system-users-symbolic"));
     gtk_list_box_append(ws->sidebar_list,
-                        ui_create_sidebar_row("favorite-artists", "Любимые артисты",
+                        ui_create_sidebar_row("favorite-artists", _("Любимые артисты"),
                                               "denchiku-heart-filled-symbolic"));
 
     /* Раздел «Другое». */
     gtk_list_box_append(ws->sidebar_list,
-                        ui_create_sidebar_section_header("Другое", NULL));
-    gtk_list_box_append(ws->sidebar_list, ui_create_sidebar_row("genres", "Жанры", "tag-symbolic"));
+                        ui_create_sidebar_section_header(_("Другое"), NULL));
+    gtk_list_box_append(ws->sidebar_list, ui_create_sidebar_row("genres", _("Жанры"), "tag-symbolic"));
 
     /* Раздел «Треки»: «Все треки», «Синглы» и «Любимые треки» (строку «Любимых»
      * вставляет раздел плейлистов прямо под подзаголовком «Треки», выше
      * «Плейлистов»). */
     gtk_list_box_append(ws->sidebar_list,
-                        ui_create_sidebar_section_header("Треки", NULL));
-    gtk_list_box_append(ws->sidebar_list, ui_create_sidebar_row("tracks", "Все треки", "folder-music-symbolic"));
-    gtk_list_box_append(ws->sidebar_list, ui_create_sidebar_row("singles", "Синглы", "audio-x-generic-symbolic"));
+                        ui_create_sidebar_section_header(_("Треки"), NULL));
+    gtk_list_box_append(ws->sidebar_list, ui_create_sidebar_row("tracks", _("Все треки"), "folder-music-symbolic"));
+    gtk_list_box_append(ws->sidebar_list, ui_create_sidebar_row("singles", _("Синглы"), "audio-x-generic-symbolic"));
 
     /* Раздел «Плейлисты» с кнопкой создания справа. Роль строки-подзаголовка
      * отмечена в данных, чтобы раздел плейлистов знал, куда вставлять строки. */
     GtkWidget *create_btn = gtk_button_new_from_icon_name("list-add-symbolic");
     gtk_widget_add_css_class(create_btn, "flat");
     gtk_widget_set_valign(create_btn, GTK_ALIGN_CENTER);
-    gtk_widget_set_tooltip_text(create_btn, "Создать плейлист");
+    gtk_widget_set_tooltip_text(create_btn, _("Создать плейлист"));
     g_signal_connect(create_btn, "clicked", G_CALLBACK(on_create_playlist_clicked), ws);
-    GtkWidget *playlists_header = ui_create_sidebar_section_header("Плейлисты", create_btn);
+    GtkWidget *playlists_header = ui_create_sidebar_section_header(_("Плейлисты"), create_btn);
     g_object_set_data(G_OBJECT(playlists_header), "sidebar-role", "playlists-header");
     gtk_list_box_append(ws->sidebar_list, playlists_header);
 
@@ -892,7 +903,7 @@ gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(sidebar_scroll), GTK_WIDGET(ws
 gtk_widget_set_vexpand(sidebar_scroll, TRUE);
 
 adw_toolbar_view_set_content(sidebar_tv, sidebar_scroll);
-AdwNavigationPage *sidebar_page = adw_navigation_page_new(GTK_WIDGET(sidebar_tv), "Музыка");
+AdwNavigationPage *sidebar_page = adw_navigation_page_new(GTK_WIDGET(sidebar_tv), _("Музыка"));
 adw_overlay_split_view_set_sidebar(ws->split_view, GTK_WIDGET(sidebar_page));
 /* ================= 2. ОСНОВНАЯ ОБЛАСТЬ КОНТЕНТА ================= */
 ws->content_stack = GTK_STACK(gtk_stack_new());

@@ -7,6 +7,7 @@
 #include "track_menu.h"
 #include "ui_helpers.h"
 #include "view_controls.h"
+#include <glib/gi18n.h>
 
 #define TYPE_ALBUM_ITEM (album_item_get_type())
 G_DECLARE_FINAL_TYPE(AlbumItem, album_item, MC, ALBUM_ITEM, GObject)
@@ -180,9 +181,9 @@ AlbumsView *albums_view_new(Player *player, AdwOverlaySplitView *split_view, gbo
     av->controls = view_controls_new(TRUE, on_controls_changed, av);
 
     MediaBrowserConfig cfg = {
-        .title_col_name    = "Альбом",
-        .subtitle_col_name = "Исполнитель",
-        .date_col_name     = "Год",
+        .title_col_name    = _("Альбом"),
+        .subtitle_col_name = _("Исполнитель"),
+        .date_col_name     = _("Год"),
         .get_title         = get_item_album,
         .get_subtitle      = get_item_artist,
         .get_cover_path    = get_item_cover,
@@ -202,7 +203,7 @@ AlbumsView *albums_view_new(Player *player, AdwOverlaySplitView *split_view, gbo
     adw_toolbar_view_set_content(tv, media_browser_get_widget(av->browser));
 
     AdwNavigationPage *root = adw_navigation_page_new(
-        GTK_WIDGET(tv), liked_only ? "Любимые альбомы" : "Альбомы");
+        GTK_WIDGET(tv), liked_only ? _("Любимые альбомы") : _("Альбомы"));
     av->nav = ADW_NAVIGATION_VIEW(adw_navigation_view_new());
     av->root = root;
     adw_navigation_view_add(av->nav, root);

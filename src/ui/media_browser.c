@@ -1,6 +1,7 @@
 #include "media_browser.h"
 #include "track.h"
 #include "ui_helpers.h"
+#include <glib/gi18n.h>
 
 struct _MediaBrowser {
     GListStore *store;
@@ -361,7 +362,7 @@ static void on_col_year_bind(GtkListItemFactory *f, GtkListItem *li, gpointer d)
     /* В колонке показываем только год, даже если известна полная дата: столбец
      * узкий, а полную дату раскрывает страница альбома. */
     char *yr = track_date_year(mb->cfg.get_date(item));
-    gtk_label_set_text(GTK_LABEL(lbl), yr ? yr : "—");
+    gtk_label_set_text(GTK_LABEL(lbl), yr ? yr : _("—"));
     g_free(yr);
     gtk_widget_add_css_class(lbl, "dim-label");
     g_object_set_data(G_OBJECT(lbl), "media-item", item);
@@ -407,7 +408,7 @@ MediaBrowser *media_browser_new(GListStore *store,
     g_signal_connect(f_title, "setup", G_CALLBACK(on_col_label_setup), mb);
     g_signal_connect(f_title, "bind", G_CALLBACK(on_col_title_bind), mb);
     mb->col_title = gtk_column_view_column_new(
-        mb->cfg.title_col_name ? mb->cfg.title_col_name : "Название", f_title);
+        mb->cfg.title_col_name ? mb->cfg.title_col_name : _("Название"), f_title);
     gtk_column_view_column_set_expand(mb->col_title, TRUE);
     GtkSorter *s_title = GTK_SORTER(gtk_custom_sorter_new(cmp_title, mb, NULL));
     gtk_column_view_column_set_sorter(mb->col_title, s_title);
@@ -419,7 +420,7 @@ MediaBrowser *media_browser_new(GListStore *store,
         g_signal_connect(f_sub, "setup", G_CALLBACK(on_col_label_setup), mb);
         g_signal_connect(f_sub, "bind", G_CALLBACK(on_col_sub_bind), mb);
         mb->col_sub = gtk_column_view_column_new(
-            mb->cfg.subtitle_col_name ? mb->cfg.subtitle_col_name : "Исполнитель", f_sub);
+            mb->cfg.subtitle_col_name ? mb->cfg.subtitle_col_name : _("Исполнитель"), f_sub);
         gtk_column_view_column_set_expand(mb->col_sub, TRUE);
         GtkSorter *s_sub = GTK_SORTER(gtk_custom_sorter_new(cmp_subtitle, mb, NULL));
         gtk_column_view_column_set_sorter(mb->col_sub, s_sub);

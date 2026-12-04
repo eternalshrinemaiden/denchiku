@@ -1,0 +1,774 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the denchiku package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: denchiku 0.2.0\n"
+"Report-Msgid-Bugs-To: https://github.com/eternalshrinemaiden/denchiku/"
+"issues\n"
+"POT-Creation-Date: 2026-12-04 22:17+0300\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
+
+#. Имя «Любимых треков» показываем переведённым, а не взятым из заголовка
+#. * файла: сам файл остаётся с русским "#PLAYLIST:" для совместимости. Для
+#. * остальных плейлистов имя берётся из заголовка, иначе — из имени файла.
+#: src/playlist.c:66
+msgid "Любимые треки"
+msgstr ""
+
+#: src/playlist.c:231 src/scanner.c:268
+msgid "Неизвестный исполнитель"
+msgstr ""
+
+#: src/playlist.c:232 src/scanner.c:277
+msgid "Без жанра"
+msgstr ""
+
+#: src/tag_editor.c:68
+msgid "Не выбрано приложение для редактирования тегов"
+msgstr ""
+
+#: src/tag_editor.c:73
+msgid "Не выбрано ни одного файла"
+msgstr ""
+
+#: src/track.c:29
+msgid "январь"
+msgstr ""
+
+#: src/track.c:29
+msgid "февраль"
+msgstr ""
+
+#: src/track.c:29
+msgid "март"
+msgstr ""
+
+#: src/track.c:29
+msgid "апрель"
+msgstr ""
+
+#: src/track.c:29
+msgid "май"
+msgstr ""
+
+#: src/track.c:29
+msgid "июнь"
+msgstr ""
+
+#: src/track.c:30
+msgid "июль"
+msgstr ""
+
+#: src/track.c:30
+msgid "август"
+msgstr ""
+
+#: src/track.c:30
+msgid "сентябрь"
+msgstr ""
+
+#: src/track.c:30
+msgid "октябрь"
+msgstr ""
+
+#: src/track.c:30
+msgid "ноябрь"
+msgstr ""
+
+#: src/track.c:30
+msgid "декабрь"
+msgstr ""
+
+#: src/track.c:33
+msgid "января"
+msgstr ""
+
+#: src/track.c:33
+msgid "февраля"
+msgstr ""
+
+#: src/track.c:33
+msgid "марта"
+msgstr ""
+
+#: src/track.c:33
+msgid "апреля"
+msgstr ""
+
+#: src/track.c:33
+msgid "мая"
+msgstr ""
+
+#: src/track.c:33
+msgid "июня"
+msgstr ""
+
+#: src/track.c:34
+msgid "июля"
+msgstr ""
+
+#: src/track.c:34
+msgid "августа"
+msgstr ""
+
+#: src/track.c:34
+msgid "сентября"
+msgstr ""
+
+#: src/track.c:34
+msgid "октября"
+msgstr ""
+
+#: src/track.c:34
+msgid "ноября"
+msgstr ""
+
+#: src/track.c:34
+msgid "декабря"
+msgstr ""
+
+#: src/track.c:132
+msgid "Неизвестный альбом"
+msgstr ""
+
+#: src/ui/album_detail_page.c:335 src/ui/artist_detail_page.c:86
+#, c-format
+msgid "%u день"
+msgid_plural "%u дней"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/ui/album_detail_page.c:336 src/ui/album_detail_page.c:343
+#: src/ui/artist_detail_page.c:87 src/ui/artist_detail_page.c:94
+#, c-format
+msgid "%u час"
+msgid_plural "%u часов"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/ui/album_detail_page.c:344 src/ui/album_detail_page.c:351
+#: src/ui/artist_detail_page.c:95 src/ui/artist_detail_page.c:102
+#, c-format
+msgid "%u минута"
+msgid_plural "%u минут"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/ui/album_detail_page.c:352 src/ui/album_detail_page.c:358
+#: src/ui/artist_detail_page.c:103 src/ui/artist_detail_page.c:109
+#, c-format
+msgid "%u секунда"
+msgid_plural "%u секунд"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/ui/album_detail_page.c:620 src/ui/artist_detail_page.c:698
+#, c-format
+msgid "Диск %u · %s"
+msgstr ""
+
+#: src/ui/album_detail_page.c:621 src/ui/artist_detail_page.c:699
+#, c-format
+msgid "Диск %u"
+msgstr ""
+
+#: src/ui/album_detail_page.c:661 src/ui/artist_detail_page.c:213
+#: src/ui/artist_detail_page.c:584 src/ui/artist_detail_page.c:642
+#: src/ui/artist_detail_page.c:738 src/ui/genres_view.c:882
+msgid "Без названия"
+msgstr ""
+
+#: src/ui/album_detail_page.c:835
+#, c-format
+msgid "Другие альбомы · %s"
+msgstr ""
+
+#: src/ui/album_detail_page.c:1107 src/ui/artist_detail_page.c:1250
+#: src/ui/search_view.c:835 src/ui/track_menu.c:330 src/ui/ui_helpers.c:244
+msgid "Воспроизвести"
+msgstr ""
+
+#: src/ui/album_detail_page.c:1132
+msgid "Ещё"
+msgstr ""
+
+#: src/ui/album_detail_page.c:1137 src/ui/track_info_dialog.c:211
+msgid "Редактировать теги"
+msgstr ""
+
+#: src/ui/albums_view.c:184 src/ui/track_info_dialog.c:67
+#: src/ui/track_list.c:1007
+msgid "Альбом"
+msgstr ""
+
+#: src/ui/albums_view.c:185 src/ui/artist_detail_page.c:1228
+#: src/ui/artists_view.c:230 src/ui/media_browser.c:423
+#: src/ui/track_info_dialog.c:78 src/ui/track_list.c:1003
+msgid "Исполнитель"
+msgstr ""
+
+#: src/ui/albums_view.c:186 src/ui/track_info_dialog.c:69
+#: src/ui/track_list.c:1012
+msgid "Год"
+msgstr ""
+
+#: src/ui/albums_view.c:206 src/ui/window.c:854
+msgid "Любимые альбомы"
+msgstr ""
+
+#: src/ui/albums_view.c:206 src/ui/artist_detail_page.c:955
+#: src/ui/genres_view.c:1109 src/ui/search_view.c:38 src/ui/search_view.c:710
+#: src/ui/window.c:850
+msgid "Альбомы"
+msgstr ""
+
+#: src/ui/artist_detail_page.c:142 src/ui/genres_view.c:614
+#: src/ui/search_view.c:677 src/ui/search_view.c:864 src/ui/search_view.c:1542
+msgid "Показать все"
+msgstr ""
+
+#: src/ui/artist_detail_page.c:244
+msgid "Прослушиваний"
+msgstr ""
+
+#: src/ui/artist_detail_page.c:933 src/ui/artist_detail_page.c:975
+msgid "Сначала новые"
+msgstr ""
+
+#: src/ui/artist_detail_page.c:933
+msgid "Сначала старые"
+msgstr ""
+
+#: src/ui/artist_detail_page.c:955
+msgid "Все"
+msgstr ""
+
+#: src/ui/artist_detail_page.c:955 src/ui/tracks_view.c:82 src/ui/window.c:879
+msgid "Синглы"
+msgstr ""
+
+#: src/ui/artist_detail_page.c:991
+msgid "Нет релизов выбранного типа."
+msgstr ""
+
+#: src/ui/artist_detail_page.c:1028
+#, c-format
+msgid "Дискография · %s"
+msgstr ""
+
+#: src/ui/artist_detail_page.c:1074
+#, c-format
+msgid "Все треки · %s"
+msgstr ""
+
+#: src/ui/artist_detail_page.c:1114
+#, c-format
+msgid "С участием · %s"
+msgstr ""
+
+#: src/ui/artist_detail_page.c:1241
+#, c-format
+msgid "%u трек(ов) · %u альбом(ов)"
+msgstr ""
+
+#: src/ui/artist_detail_page.c:1304
+msgid "Популярное"
+msgstr ""
+
+#: src/ui/artist_detail_page.c:1327
+msgid "Дискография"
+msgstr ""
+
+#: src/ui/artist_detail_page.c:1355
+msgid "С участием"
+msgstr ""
+
+#: src/ui/artists_view.c:253 src/ui/window.c:865
+msgid "Любимые артисты"
+msgstr ""
+
+#: src/ui/artists_view.c:254 src/ui/window.c:862
+msgid "Артисты альбомов"
+msgstr ""
+
+#: src/ui/artists_view.c:255 src/ui/genres_view.c:1110 src/ui/search_view.c:38
+#: src/ui/search_view.c:710 src/ui/settings_dialog.c:505
+msgid "Исполнители"
+msgstr ""
+
+#: src/ui/genres_view.c:581 src/ui/search_view.c:1157
+msgid "Все исполнители"
+msgstr ""
+
+#: src/ui/genres_view.c:581 src/ui/search_view.c:1157 src/ui/window.c:851
+msgid "Все альбомы"
+msgstr ""
+
+#: src/ui/genres_view.c:1028
+#, c-format
+msgid "Треки · %u"
+msgstr ""
+
+#: src/ui/genres_view.c:1095
+msgid "Сбросить фильтр"
+msgstr ""
+
+#: src/ui/genres_view.c:1104
+msgid "Выберите жанр, чтобы отфильтровать треки, альбомы и исполнителей."
+msgstr ""
+
+#: src/ui/genres_view.c:1115 src/ui/search_view.c:38 src/ui/search_view.c:1533
+#: src/ui/tracks_view.c:82 src/ui/window.c:877
+msgid "Треки"
+msgstr ""
+
+#: src/ui/genres_view.c:1166 src/ui/search_view.c:38 src/ui/search_view.c:1521
+#: src/ui/settings_dialog.c:520 src/ui/window.c:871
+msgid "Жанры"
+msgstr ""
+
+#: src/ui/media_browser.c:365 src/ui/ui_helpers.c:862
+msgid "—"
+msgstr ""
+
+#: src/ui/media_browser.c:411 src/ui/track_info_dialog.c:77
+#: src/ui/track_list.c:993
+msgid "Название"
+msgstr ""
+
+#: src/ui/player_bar.c:527 src/ui/ui_helpers.c:250
+msgid "Перемешать"
+msgstr ""
+
+#: src/ui/player_bar.c:532 src/ui/player_bar.c:947
+msgid "Повтор выключен"
+msgstr ""
+
+#: src/ui/player_bar.c:701 src/ui/player_bar.c:817 src/ui/queue_view.c:89
+#: src/ui/queue_view.c:107
+msgid "Очередь"
+msgstr ""
+
+#: src/ui/player_bar.c:950
+msgid "Повтор очереди"
+msgstr ""
+
+#: src/ui/player_bar.c:953
+msgid "Повтор трека"
+msgstr ""
+
+#: src/ui/playlists_view.c:75 src/ui/playlists_view.c:379
+msgid "Плейлист"
+msgstr ""
+
+#: src/ui/playlists_view.c:88
+#, c-format
+msgid "Треков: %u"
+msgstr ""
+
+#: src/ui/playlists_view.c:130 src/ui/playlists_view.c:602
+msgid "Переименовать"
+msgstr ""
+
+#: src/ui/playlists_view.c:131
+msgid "Удалить плейлист"
+msgstr ""
+
+#: src/ui/playlists_view.c:403 src/ui/window.c:888
+msgid "Плейлисты"
+msgstr ""
+
+#: src/ui/playlists_view.c:553
+msgid "Новый плейлист"
+msgstr ""
+
+#: src/ui/playlists_view.c:554 src/ui/playlists_view.c:601
+#: src/ui/playlists_view.c:646
+msgid "Отмена"
+msgstr ""
+
+#: src/ui/playlists_view.c:555
+msgid "Создать"
+msgstr ""
+
+#: src/ui/playlists_view.c:560
+msgid "Название плейлиста"
+msgstr ""
+
+#: src/ui/playlists_view.c:600
+msgid "Переименовать плейлист"
+msgstr ""
+
+#: src/ui/playlists_view.c:645
+msgid "Удалить плейлист?"
+msgstr ""
+
+#: src/ui/playlists_view.c:647 src/ui/window.c:628
+msgid "Удалить"
+msgstr ""
+
+#: src/ui/queue_view.c:99
+msgid "Очистить очередь"
+msgstr ""
+
+#: src/ui/search_view.c:38
+msgid "Всё"
+msgstr ""
+
+#: src/ui/search_view.c:792
+msgid "АЛЬБОМ"
+msgstr ""
+
+#: src/ui/search_view.c:793
+msgid "ИСПОЛНИТЕЛЬ"
+msgstr ""
+
+#: src/ui/search_view.c:794
+msgid "ТРЕК"
+msgstr ""
+
+#: src/ui/search_view.c:864
+msgid "Свернуть"
+msgstr ""
+
+#: src/ui/search_view.c:1584
+msgid "Поиск в медиатеке"
+msgstr ""
+
+#: src/ui/search_view.c:1586
+msgid "Начните вводить название трека, альбома или исполнителя."
+msgstr ""
+
+#: src/ui/search_view.c:1591
+msgid "Ничего не найдено"
+msgstr ""
+
+#: src/ui/search_view.c:1592
+msgid "Попробуйте изменить запрос."
+msgstr ""
+
+#: src/ui/search_view.c:1600
+msgid "Поиск в медиатеке…"
+msgstr ""
+
+#: src/ui/search_view.c:1609
+msgid "Назад"
+msgstr ""
+
+#: src/ui/search_view.c:1619 src/ui/window.c:653
+msgid "Поиск"
+msgstr ""
+
+#: src/ui/settings_dialog.c:131
+msgid "Удалить разделитель"
+msgstr ""
+
+#: src/ui/settings_dialog.c:147
+msgid "Разделителей нет"
+msgstr ""
+
+#: src/ui/settings_dialog.c:163
+msgid "Разделители"
+msgstr ""
+
+#: src/ui/settings_dialog.c:169
+msgid "Добавить разделитель"
+msgstr ""
+
+#: src/ui/settings_dialog.c:193
+msgid "Воспроизведение"
+msgstr ""
+
+#: src/ui/settings_dialog.c:195
+msgid ""
+"Сколько процентов трека нужно прослушать, чтобы запуск попал в статистику "
+"«популярного»."
+msgstr ""
+
+#: src/ui/settings_dialog.c:199
+msgid "Порог прослушивания"
+msgstr ""
+
+#: src/ui/settings_dialog.c:266
+msgid "Не выбрано"
+msgstr ""
+
+#: src/ui/settings_dialog.c:328
+msgid "Выбор приложения для тегов"
+msgstr ""
+
+#: src/ui/settings_dialog.c:341
+msgid "Теги"
+msgstr ""
+
+#: src/ui/settings_dialog.c:343
+msgid ""
+"Приложение, которым открываются треки для правки тегов (например, Ear Tag, "
+"EasyTAG, Kid3)."
+msgstr ""
+
+#: src/ui/settings_dialog.c:347
+msgid "Редактор тегов"
+msgstr ""
+
+#: src/ui/settings_dialog.c:353
+msgid "Выбрать другое приложение…"
+msgstr ""
+
+#: src/ui/settings_dialog.c:430
+msgid "Выбор папки с музыкой"
+msgstr ""
+
+#: src/ui/settings_dialog.c:454
+msgid "Убрать папку"
+msgstr ""
+
+#: src/ui/settings_dialog.c:467
+msgid "Добавить папку…"
+msgstr ""
+
+#: src/ui/settings_dialog.c:484
+msgid "Папки медиатеки"
+msgstr ""
+
+#: src/ui/settings_dialog.c:486
+msgid ""
+"Папки, в которых Denchiku ищет музыку. По умолчанию — системная папка "
+"«Музыка»; можно добавить свои."
+msgstr ""
+
+#: src/ui/settings_dialog.c:507
+msgid ""
+"Разбивать тег исполнителя или исполнителя альбома на нескольких "
+"исполнителей. Например, «A feat. B» попадёт и к «A», и к «B»."
+msgstr ""
+
+#: src/ui/settings_dialog.c:510 src/ui/settings_dialog.c:525
+msgid "Разбивать по разделителям"
+msgstr ""
+
+#: src/ui/settings_dialog.c:522
+msgid ""
+"Разбивать тег жанра на несколько жанров. Например, «Rock, Pop» попадёт и к "
+"«Rock», и к «Pop»."
+msgstr ""
+
+#: src/ui/settings_dialog.c:543 src/ui/settings_dialog.c:550
+#: src/ui/window.c:339 src/ui/window.c:658
+msgid "Настройки"
+msgstr ""
+
+#: src/ui/track_info_dialog.c:68
+msgid "Исполнитель альбома"
+msgstr ""
+
+#: src/ui/track_info_dialog.c:70
+msgid "Жанр"
+msgstr ""
+
+#: src/ui/track_info_dialog.c:79
+msgid "Номер трека"
+msgstr ""
+
+#: src/ui/track_info_dialog.c:80
+msgid "Номер диска"
+msgstr ""
+
+#: src/ui/track_info_dialog.c:81
+msgid "Название диска"
+msgstr ""
+
+#: src/ui/track_info_dialog.c:169 src/ui/window.c:212
+msgid "Не удалось открыть редактор тегов"
+msgstr ""
+
+#: src/ui/track_info_dialog.c:171 src/ui/window.c:214
+msgid "Ок"
+msgstr ""
+
+#: src/ui/track_list.c:1019
+msgid "Длительность"
+msgstr ""
+
+#: src/ui/track_menu.c:113
+msgid "Убрать из любимых"
+msgstr ""
+
+#: src/ui/track_menu.c:114 src/ui/track_menu.c:170 src/ui/track_menu.c:190
+#: src/ui/track_menu.c:336 src/ui/track_menu.c:670
+msgid "Добавить в любимые"
+msgstr ""
+
+#: src/ui/track_menu.c:331 src/ui/track_menu.c:659
+msgid "Добавить в очередь"
+msgstr ""
+
+#: src/ui/track_menu.c:358 src/ui/track_menu.c:373 src/ui/track_menu.c:628
+#: src/ui/track_menu.c:642
+msgid "Перейти к исполнителю"
+msgstr ""
+
+#: src/ui/track_menu.c:611
+msgid "Удалить из очереди"
+msgstr ""
+
+#: src/ui/track_menu.c:621
+msgid "Открыть альбом"
+msgstr ""
+
+#: src/ui/track_menu.c:656
+msgid "Дублировать"
+msgstr ""
+
+#: src/ui/track_menu.c:658
+msgid "Играть далее"
+msgstr ""
+
+#: src/ui/track_menu.c:714
+msgid "Добавить в плейлисты"
+msgstr ""
+
+#: src/ui/track_menu.c:723
+msgid "Сведения"
+msgstr ""
+
+#: src/ui/track_menu.c:750
+msgid "Меню трека"
+msgstr ""
+
+#: src/ui/ui_helpers.c:223
+msgid "Боковая панель"
+msgstr ""
+
+#: src/ui/view_controls.c:30
+msgid "Показать списком"
+msgstr ""
+
+#: src/ui/view_controls.c:33
+msgid "Показать сеткой"
+msgstr ""
+
+#: src/ui/view_controls.c:130
+msgid "Маленькие значки"
+msgstr ""
+
+#: src/ui/view_controls.c:131
+msgid "Средние значки"
+msgstr ""
+
+#: src/ui/view_controls.c:132
+msgid "Крупные значки"
+msgstr ""
+
+#: src/ui/view_controls.c:133
+msgid "Размер элементов"
+msgstr ""
+
+#: src/ui/view_controls.c:138
+msgid "По названию"
+msgstr ""
+
+#: src/ui/view_controls.c:139
+msgid "По исполнителю"
+msgstr ""
+
+#: src/ui/view_controls.c:141
+msgid "По году"
+msgstr ""
+
+#: src/ui/view_controls.c:143
+msgid "Сортировка"
+msgstr ""
+
+#: src/ui/view_controls.c:148
+msgid "По возрастанию (А–Я)"
+msgstr ""
+
+#: src/ui/view_controls.c:149
+msgid "По убыванию (Я–А)"
+msgstr ""
+
+#: src/ui/view_controls.c:158
+msgid "Параметры вида"
+msgstr ""
+
+#: src/ui/window.c:335
+msgid "Общие"
+msgstr ""
+
+#: src/ui/window.c:336 src/ui/window.c:654
+msgid "Обновить медиатеку"
+msgstr ""
+
+#: src/ui/window.c:337
+msgid "Поиск по медиатеке"
+msgstr ""
+
+#: src/ui/window.c:338 src/ui/window.c:659
+msgid "Комбинации клавиш"
+msgstr ""
+
+#: src/ui/window.c:340
+msgid "Выйти из приложения"
+msgstr ""
+
+#: src/ui/window.c:394
+msgid ""
+"Быстрый и легкий аудиоплеер для рабочего стола GNOME на GTK 4, Libadwaita и "
+"GStreamer."
+msgstr ""
+
+#: src/ui/window.c:625
+msgid "Трек уже в плейлисте"
+msgstr ""
+
+#: src/ui/window.c:627
+msgid "Добавить ещё раз"
+msgstr ""
+
+#: src/ui/window.c:660
+msgid "О приложении"
+msgstr ""
+
+#: src/ui/window.c:665
+msgid "Главное меню"
+msgstr ""
+
+#: src/ui/window.c:789 src/ui/window.c:825 src/ui/window.c:906
+msgid "Музыка"
+msgstr ""
+
+#: src/ui/window.c:830
+msgid "Поиск (Ctrl+F)"
+msgstr ""
+
+#: src/ui/window.c:859
+msgid "Артисты"
+msgstr ""
+
+#: src/ui/window.c:860
+msgid "Все артисты"
+msgstr ""
+
+#: src/ui/window.c:870
+msgid "Другое"
+msgstr ""
+
+#: src/ui/window.c:878
+msgid "Все треки"
+msgstr ""
+
+#: src/ui/window.c:886
+msgid "Создать плейлист"
+msgstr ""

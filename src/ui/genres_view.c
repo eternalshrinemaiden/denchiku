@@ -3,6 +3,7 @@
 #include "artist_detail_page.h"
 #include "track.h"
 #include "ui_helpers.h"
+#include <glib/gi18n.h>
 
 /* Размер обложек карточек в секциях «Альбомы» и «Исполнители». */
 #define GENRE_CARD_COVER_SIZE 120
@@ -368,7 +369,7 @@ static GtkWidget *make_album_card(Section *s, gpointer item) {
                        ui_create_cover_widget(a->cover, GENRE_CARD_COVER_SIZE),
                        GENRE_CARD_COVER_SIZE));
 
-    GtkWidget *title = gtk_label_new(a->album ? a->album : "");
+    GtkWidget *title = gtk_label_new(a->album ? track_display_album(a->album) : "");
     gtk_label_set_xalign(GTK_LABEL(title), 0.0f);
     gtk_label_set_ellipsize(GTK_LABEL(title), PANGO_ELLIPSIZE_END);
     gtk_label_set_max_width_chars(GTK_LABEL(title), (GENRE_CARD_COVER_SIZE + 12) / 8);
@@ -577,7 +578,7 @@ static void genres_view_push_all(GenresView *gv, SectionKind kind) {
     adw_toolbar_view_add_top_bar(tv, GTK_WIDGET(hb));
     adw_toolbar_view_set_content(tv, scroll);
 
-    const char *title = artists ? "Все исполнители" : "Все альбомы";
+    const char *title = artists ? _("Все исполнители") : _("Все альбомы");
     AdwNavigationPage *page = adw_navigation_page_new(GTK_WIDGET(tv), title);
     adw_navigation_view_push(gv->nav, page);
 }
@@ -610,7 +611,7 @@ static void section_init(Section *s, GenresView *gv, SectionKind kind, const cha
     gtk_widget_set_visible(s->showall_btn, FALSE);
 
     GtkWidget *showall_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    GtkWidget *showall_lbl = gtk_label_new("Показать все");
+    GtkWidget *showall_lbl = gtk_label_new(_("Показать все"));
     gtk_widget_add_css_class(showall_lbl, "dim-label");
     GtkWidget *showall_arrow = gtk_image_new_from_icon_name("go-next-symbolic");
     gtk_widget_add_css_class(showall_arrow, "dim-label");
@@ -878,7 +879,7 @@ static void populate_track_row(GtkWidget *box, GenreTrackItem *item) {
     GtkWidget *content = g_object_get_data(G_OBJECT(box), "content");
     set_row_cover(box, t->cover_path);
     gtk_label_set_text(GTK_LABEL(g_object_get_data(G_OBJECT(box), "title")),
-                       t->title ? t->title : "Без названия");
+                       t->title ? t->title : _("Без названия"));
     gtk_label_set_text(GTK_LABEL(g_object_get_data(G_OBJECT(box), "artist")),
                        (t->artist && *t->artist) ? t->artist
                                                  : (t->album ? t->album : ""));
@@ -1024,7 +1025,7 @@ static void apply_filter(GenresView *gv) {
     const char *playing_uri = cur ? cur->uri : NULL;
     rebuild_list_model(gv, active, playing_uri);
 
-    char *count = g_strdup_printf("Треки · %u", active ? gv->filtered->len : 0);
+    char *count = g_strdup_printf(_("Треки · %u"), active ? gv->filtered->len : 0);
     gtk_label_set_text(GTK_LABEL(gv->tracks_count_lbl), count);
     g_free(count);
 
@@ -1091,7 +1092,7 @@ GenresView *genres_view_new(Player *player, AdwOverlaySplitView *split_view) {
     gv->reset_btn = gtk_button_new_from_icon_name("window-close-symbolic");
     gtk_widget_add_css_class(gv->reset_btn, "flat");
     gtk_widget_set_valign(gv->reset_btn, GTK_ALIGN_START);
-    gtk_widget_set_tooltip_text(gv->reset_btn, "Сбросить фильтр");
+    gtk_widget_set_tooltip_text(gv->reset_btn, _("Сбросить фильтр"));
     gtk_widget_set_visible(gv->reset_btn, FALSE);
     g_signal_connect(gv->reset_btn, "clicked", G_CALLBACK(on_reset_clicked), gv);
 
@@ -1100,18 +1101,18 @@ GenresView *genres_view_new(Player *player, AdwOverlaySplitView *split_view) {
     gtk_box_append(GTK_BOX(chips_area), gv->chips_flow);
 
     gv->placeholder = gtk_label_new(
-        "Выберите жанр, чтобы отфильтровать треки, альбомы и исполнителей.");
+        _("Выберите жанр, чтобы отфильтровать треки, альбомы и исполнителей."));
     gtk_label_set_xalign(GTK_LABEL(gv->placeholder), 0.0f);
     gtk_label_set_wrap(GTK_LABEL(gv->placeholder), TRUE);
     gtk_widget_add_css_class(gv->placeholder, "dim-label");
 
-    section_init(&gv->albums, gv, SECTION_ALBUMS, "Альбомы", make_album_card);
-    section_init(&gv->artists, gv, SECTION_ARTISTS, "Исполнители", make_artist_card);
+    section_init(&gv->albums, gv, SECTION_ALBUMS, _("Альбомы"), make_album_card);
+    section_init(&gv->artists, gv, SECTION_ARTISTS, _("Исполнители"), make_artist_card);
     gtk_widget_set_visible(gv->albums.box, FALSE);
     gtk_widget_set_visible(gv->artists.box, FALSE);
 
     gv->tracks_header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-    GtkWidget *tracks_title = gtk_label_new("Треки");
+    GtkWidget *tracks_title = gtk_label_new(_("Треки"));
     gtk_label_set_xalign(GTK_LABEL(tracks_title), 0.0f);
     gtk_widget_add_css_class(tracks_title, "title-4");
     gtk_widget_set_hexpand(tracks_title, TRUE);
@@ -1162,7 +1163,7 @@ GenresView *genres_view_new(Player *player, AdwOverlaySplitView *split_view) {
     adw_toolbar_view_add_top_bar(tv, hb);
     adw_toolbar_view_set_content(tv, scrolled);
 
-    AdwNavigationPage *root = adw_navigation_page_new(GTK_WIDGET(tv), "Жанры");
+    AdwNavigationPage *root = adw_navigation_page_new(GTK_WIDGET(tv), _("Жанры"));
     gv->root = root;
     gv->nav = ADW_NAVIGATION_VIEW(adw_navigation_view_new());
     adw_navigation_view_add(gv->nav, root);

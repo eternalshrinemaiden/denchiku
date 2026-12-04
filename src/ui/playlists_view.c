@@ -5,6 +5,7 @@
 #include "track_list.h"
 #include "ui_helpers.h"
 #include "view_controls.h"
+#include <glib/gi18n.h>
 
 struct _PlaylistsView {
     Player *player;
@@ -71,7 +72,7 @@ static void fill_current(PlaylistsView *pv) {
     GPtrArray *tracks = pl ? playlist_resolve_tracks(pl, pv->library) : NULL;
 
     adw_window_title_set_title(ADW_WINDOW_TITLE(pv->title_widget),
-                               pl ? pl->name : "Плейлист");
+                               pl ? pl->name : _("Плейлист"));
 
     GPtrArray *old = pv->current_tracks;
     pv->current_tracks = tracks
@@ -84,7 +85,7 @@ static void fill_current(PlaylistsView *pv) {
     if (old) g_ptr_array_unref(old);
 
     guint n = pv->current_tracks->len;
-    char *sub = g_strdup_printf("Треков: %u", n);
+    char *sub = g_strdup_printf(_("Треков: %u"), n);
     adw_window_title_set_subtitle(ADW_WINDOW_TITLE(pv->title_widget), sub);
     g_free(sub);
     gtk_widget_set_sensitive(pv->play_btn, n > 0);
@@ -126,8 +127,8 @@ static void on_playlist_menu_delete(GSimpleAction *action, GVariant *param,
 
 static GtkWidget *create_playlist_menu(PlaylistsView *pv, const char *path, GtkWidget *row) {
     GMenu *menu = g_menu_new();
-    g_menu_append(menu, "Переименовать", "playlist.rename");
-    g_menu_append(menu, "Удалить плейлист", "playlist.delete");
+    g_menu_append(menu, _("Переименовать"), "playlist.rename");
+    g_menu_append(menu, _("Удалить плейлист"), "playlist.delete");
 
     GtkWidget *popover = gtk_popover_menu_new_from_model(G_MENU_MODEL(menu));
     g_object_unref(menu);
@@ -375,7 +376,7 @@ PlaylistsView *playlists_view_new(Player *player, AdwOverlaySplitView *split_vie
     pv->sidebar_list = sidebar_list;
 
     GtkWidget *hb = ui_create_content_header(split_view);
-    pv->title_widget = adw_window_title_new("Плейлист", NULL);
+    pv->title_widget = adw_window_title_new(_("Плейлист"), NULL);
     adw_header_bar_set_title_widget(ADW_HEADER_BAR(hb), pv->title_widget);
 
     /* «Воспроизвести» и «Перемешать» — слева в шапке, единым блоком. */
@@ -399,7 +400,7 @@ PlaylistsView *playlists_view_new(Player *player, AdwOverlaySplitView *split_vie
     adw_toolbar_view_add_top_bar(tv, hb);
     adw_toolbar_view_set_content(tv, track_list_get_widget(pv->track_list));
 
-    AdwNavigationPage *root = adw_navigation_page_new(GTK_WIDGET(tv), "Плейлисты");
+    AdwNavigationPage *root = adw_navigation_page_new(GTK_WIDGET(tv), _("Плейлисты"));
     g_object_set_data(G_OBJECT(root), "playing-tracklist", pv->track_list);
     pv->root = root;
     pv->nav = ADW_NAVIGATION_VIEW(adw_navigation_view_new());
@@ -549,14 +550,14 @@ static void on_create_response(AdwAlertDialog *dialog, const char *response,
 }
 
 void playlists_view_create_dialog(PlaylistsView *pv, GtkWidget *parent) {
-    AdwDialog *dialog = adw_alert_dialog_new("Новый плейлист", NULL);
-    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "cancel", "Отмена");
-    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "create", "Создать");
+    AdwDialog *dialog = adw_alert_dialog_new(_("Новый плейлист"), NULL);
+    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "cancel", _("Отмена"));
+    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "create", _("Создать"));
     adw_alert_dialog_set_response_appearance(ADW_ALERT_DIALOG(dialog), "create",
                                              ADW_RESPONSE_SUGGESTED);
 
     GtkWidget *entry = gtk_entry_new();
-    gtk_entry_set_placeholder_text(GTK_ENTRY(entry), "Название плейлиста");
+    gtk_entry_set_placeholder_text(GTK_ENTRY(entry), _("Название плейлиста"));
     gtk_widget_set_margin_top(entry, 6);
     g_object_set_data(G_OBJECT(dialog), "entry", entry);
     adw_alert_dialog_set_extra_child(ADW_ALERT_DIALOG(dialog), entry);
@@ -596,9 +597,9 @@ void playlists_view_rename_dialog(PlaylistsView *pv, const char *path, GtkWidget
     Playlist *pl = playlist_find_by_path(pv->playlists, path);
     if (!pl || pl->favorite) return;
 
-    AdwDialog *dialog = adw_alert_dialog_new("Переименовать плейлист", NULL);
-    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "cancel", "Отмена");
-    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "rename", "Переименовать");
+    AdwDialog *dialog = adw_alert_dialog_new(_("Переименовать плейлист"), NULL);
+    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "cancel", _("Отмена"));
+    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "rename", _("Переименовать"));
     adw_alert_dialog_set_response_appearance(ADW_ALERT_DIALOG(dialog), "rename",
                                              ADW_RESPONSE_SUGGESTED);
 
@@ -641,9 +642,9 @@ void playlists_view_delete_dialog(PlaylistsView *pv, const char *path, GtkWidget
     Playlist *pl = playlist_find_by_path(pv->playlists, path);
     if (!pl || pl->favorite) return;
 
-    AdwDialog *dialog = adw_alert_dialog_new("Удалить плейлист?", pl->name);
-    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "cancel", "Отмена");
-    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "delete", "Удалить");
+    AdwDialog *dialog = adw_alert_dialog_new(_("Удалить плейлист?"), pl->name);
+    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "cancel", _("Отмена"));
+    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "delete", _("Удалить"));
     adw_alert_dialog_set_response_appearance(ADW_ALERT_DIALOG(dialog), "delete",
                                              ADW_RESPONSE_DESTRUCTIVE);
     g_object_set_data_full(G_OBJECT(dialog), "playlist-path", g_strdup(path), g_free);

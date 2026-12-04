@@ -1,5 +1,7 @@
 #include "view_controls.h"
 
+#include <glib/gi18n.h>
+
 struct _ViewControls {
     AdwSplitButton *split_btn;
     GSimpleActionGroup *action_group;
@@ -25,10 +27,10 @@ static void notify_changed(ViewControls *vc) {
 static void update_split_button_icon(ViewControls *vc) {
     if (vc->mode == VIEW_MODE_GRID) {
         adw_split_button_set_icon_name(vc->split_btn, "view-list-symbolic");
-        gtk_widget_set_tooltip_text(GTK_WIDGET(vc->split_btn), "Показать списком");
+        gtk_widget_set_tooltip_text(GTK_WIDGET(vc->split_btn), _("Показать списком"));
     } else {
         adw_split_button_set_icon_name(vc->split_btn, "view-grid-symbolic");
-        gtk_widget_set_tooltip_text(GTK_WIDGET(vc->split_btn), "Показать сеткой");
+        gtk_widget_set_tooltip_text(GTK_WIDGET(vc->split_btn), _("Показать сеткой"));
     }
 }
 
@@ -125,26 +127,26 @@ ViewControls *view_controls_new(gboolean show_year_sort,
 
     /* Секция 1: Размер элементов */
     GMenu *zoom_section = g_menu_new();
-    g_menu_append(zoom_section, "Маленькие значки", "view.zoom::small");
-    g_menu_append(zoom_section, "Средние значки",   "view.zoom::medium");
-    g_menu_append(zoom_section, "Крупные значки",   "view.zoom::large");
-    g_menu_append_section(menu, "Размер элементов", G_MENU_MODEL(zoom_section));
+    g_menu_append(zoom_section, _("Маленькие значки"), "view.zoom::small");
+    g_menu_append(zoom_section, _("Средние значки"),   "view.zoom::medium");
+    g_menu_append(zoom_section, _("Крупные значки"),   "view.zoom::large");
+    g_menu_append_section(menu, _("Размер элементов"), G_MENU_MODEL(zoom_section));
     g_object_unref(zoom_section);
 
     /* Секция 2: Поле сортировки */
     GMenu *sort_section = g_menu_new();
-    g_menu_append(sort_section, "По названию",    "view.sort-by::title");
-    g_menu_append(sort_section, "По исполнителю", "view.sort-by::artist");
+    g_menu_append(sort_section, _("По названию"),    "view.sort-by::title");
+    g_menu_append(sort_section, _("По исполнителю"), "view.sort-by::artist");
     if (show_year_sort) {
-        g_menu_append(sort_section, "По году",    "view.sort-by::year");
+        g_menu_append(sort_section, _("По году"),    "view.sort-by::year");
     }
-    g_menu_append_section(menu, "Сортировка", G_MENU_MODEL(sort_section));
+    g_menu_append_section(menu, _("Сортировка"), G_MENU_MODEL(sort_section));
     g_object_unref(sort_section);
 
     /* Секция 3: Порядок сортировки */
     GMenu *dir_section = g_menu_new();
-    g_menu_append(dir_section, "По возрастанию (А–Я)", "view.sort-dir::asc");
-    g_menu_append(dir_section, "По убыванию (Я–А)",    "view.sort-dir::desc");
+    g_menu_append(dir_section, _("По возрастанию (А–Я)"), "view.sort-dir::asc");
+    g_menu_append(dir_section, _("По убыванию (Я–А)"),    "view.sort-dir::desc");
     g_menu_append_section(menu, NULL, G_MENU_MODEL(dir_section));
     g_object_unref(dir_section);
 
@@ -153,7 +155,7 @@ ViewControls *view_controls_new(gboolean show_year_sort,
     gtk_widget_insert_action_group(GTK_WIDGET(vc->split_btn), "view",
                                    G_ACTION_GROUP(vc->action_group));
     adw_split_button_set_menu_model(vc->split_btn, G_MENU_MODEL(menu));
-    adw_split_button_set_dropdown_tooltip(vc->split_btn, "Параметры вида");
+    adw_split_button_set_dropdown_tooltip(vc->split_btn, _("Параметры вида"));
     g_object_unref(menu);
 
     update_split_button_icon(vc);

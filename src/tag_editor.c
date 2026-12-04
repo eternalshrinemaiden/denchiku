@@ -1,4 +1,5 @@
 #include "tag_editor.h"
+#include <glib/gi18n.h>
 
 /* Типы, по которым ищем приложения-кандидаты: фактически это «аудиофайлы»,
  * которые умеет открывать плеер/редактор. Список нужен, чтобы в настройках
@@ -64,12 +65,12 @@ static GAppInfo *find_app_by_id(const char *desktop_id) {
 gboolean tag_editor_launch(const char *editor, GPtrArray *uris, GError **error) {
     if (!editor || !*editor) {
         g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_FAILED,
-                            "Не выбрано приложение для редактирования тегов");
+                            _("Не выбрано приложение для редактирования тегов"));
         return FALSE;
     }
     if (!uris || uris->len == 0) {
         g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
-                            "Не выбрано ни одного файла");
+                            _("Не выбрано ни одного файла"));
         return FALSE;
     }
 

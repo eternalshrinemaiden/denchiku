@@ -2,6 +2,8 @@
 
 #include "favorites.h"
 
+#include <glib/gi18n.h>
+
 /* Состояние, привязанное к конкретному меню: над каким треком и в каком
  * проигрывателе выполняются действия. */
 typedef struct {
@@ -108,8 +110,8 @@ static void update_favorite_button(GtkWidget *btn) {
     } else {
         gtk_widget_remove_css_class(btn, "denchiku-favorite");
     }
-    gtk_widget_set_tooltip_text(btn, favorite ? "Убрать из любимых"
-                                               : "Добавить в любимые");
+    gtk_widget_set_tooltip_text(btn, favorite ? _("Убрать из любимых")
+                                               : _("Добавить в любимые"));
 }
 
 static void on_fav_button_destroyed(gpointer data, GObject *where) {
@@ -165,7 +167,7 @@ GtkWidget *track_favorite_button_new(const char *uri) {
     gtk_button_set_icon_name(GTK_BUTTON(btn), "denchiku-heart-outline-symbolic");
     gtk_widget_add_css_class(btn, "flat");
     gtk_widget_set_valign(btn, GTK_ALIGN_CENTER);
-    gtk_widget_set_tooltip_text(btn, "Добавить в любимые");
+    gtk_widget_set_tooltip_text(btn, _("Добавить в любимые"));
     g_object_set_data_full(G_OBJECT(btn), "fav-uri",
                            uri ? g_strdup(uri) : NULL, g_free);
 
@@ -185,7 +187,7 @@ static GtkWidget *create_entity_favorite_button(int kind) {
     gtk_button_set_icon_name(GTK_BUTTON(btn), "denchiku-heart-outline-symbolic");
     gtk_widget_add_css_class(btn, "flat");
     gtk_widget_set_valign(btn, GTK_ALIGN_CENTER);
-    gtk_widget_set_tooltip_text(btn, "Добавить в любимые");
+    gtk_widget_set_tooltip_text(btn, _("Добавить в любимые"));
     g_object_set_data(G_OBJECT(btn), "fav-kind", GINT_TO_POINTER(kind));
 
     g_signal_connect(btn, "clicked", G_CALLBACK(on_favorite_button_clicked), NULL);
@@ -325,13 +327,13 @@ static GtkWidget *build_entity_menu(EntityMenuActions *m) {
     GMenu *menu = g_menu_new();
 
     GMenu *playback = g_menu_new();
-    g_menu_append(playback, "Воспроизвести", "entity.play");
-    g_menu_append(playback, "Добавить в очередь", "entity.append");
+    g_menu_append(playback, _("Воспроизвести"), "entity.play");
+    g_menu_append(playback, _("Добавить в очередь"), "entity.append");
     g_menu_append_section(menu, NULL, G_MENU_MODEL(playback));
     g_object_unref(playback);
 
     GMenu *like = g_menu_new();
-    g_menu_append(like, "Добавить в любимые", "entity.favorite");
+    g_menu_append(like, _("Добавить в любимые"), "entity.favorite");
     g_menu_append_section(menu, NULL, G_MENU_MODEL(like));
     g_object_unref(like);
 
@@ -353,7 +355,7 @@ static GtkWidget *build_entity_menu(EntityMenuActions *m) {
         if (count > 0) {
             GMenu *nav = g_menu_new();
             if (count == 1) {
-                GMenuItem *item = g_menu_item_new("Перейти к исполнителю", NULL);
+                GMenuItem *item = g_menu_item_new(_("Перейти к исполнителю"), NULL);
                 g_menu_item_set_action_and_target(item, "entity.go-to-artist",
                                                   "s", single);
                 g_menu_append_item(nav, item);
@@ -368,7 +370,7 @@ static GtkWidget *build_entity_menu(EntityMenuActions *m) {
                     g_menu_append_item(sub, item);
                     g_object_unref(item);
                 }
-                g_menu_append_submenu(nav, "Перейти к исполнителю", G_MENU_MODEL(sub));
+                g_menu_append_submenu(nav, _("Перейти к исполнителю"), G_MENU_MODEL(sub));
                 g_object_unref(sub);
             }
             g_menu_append_section(menu, NULL, G_MENU_MODEL(nav));
@@ -606,7 +608,7 @@ GtkWidget *track_menu_popover_new(Track *track, TrackContext context, Player *pl
     /* Удаление доступно только для элементов очереди и стоит в самом верху. */
     if (context == TRACK_CONTEXT_QUEUE) {
         GMenu *queue = g_menu_new();
-        g_menu_append(queue, "Удалить из очереди", "track.remove-from-queue");
+        g_menu_append(queue, _("Удалить из очереди"), "track.remove-from-queue");
         g_menu_append_section(menu, NULL, G_MENU_MODEL(queue));
         g_object_unref(queue);
     }
@@ -616,14 +618,14 @@ GtkWidget *track_menu_popover_new(Track *track, TrackContext context, Player *pl
      * нет — открывать нечего. */
     GMenu *nav = g_menu_new();
     if (context != TRACK_CONTEXT_ALBUM && !track_is_single(track)) {
-        g_menu_append(nav, "Открыть альбом", "track.open-album");
+        g_menu_append(nav, _("Открыть альбом"), "track.open-album");
     }
 
     /* Исполнители: при одном исполнителе — обычный пункт, при нескольких —
      * подменю с выбором конкретного. */
     GPtrArray *artists = collect_artists(track);
     if (artists && artists->len == 1) {
-        GMenuItem *item = g_menu_item_new("Перейти к исполнителю", NULL);
+        GMenuItem *item = g_menu_item_new(_("Перейти к исполнителю"), NULL);
         g_menu_item_set_action_and_target(item, "track.go-to-artist", "s",
                                           g_ptr_array_index(artists, 0));
         g_menu_append_item(nav, item);
@@ -637,7 +639,7 @@ GtkWidget *track_menu_popover_new(Track *track, TrackContext context, Player *pl
             g_menu_append_item(sub, item);
             g_object_unref(item);
         }
-        g_menu_append_submenu(nav, "Перейти к исполнителю", G_MENU_MODEL(sub));
+        g_menu_append_submenu(nav, _("Перейти к исполнителю"), G_MENU_MODEL(sub));
         g_object_unref(sub);
     }
     if (artists) g_ptr_array_unref(artists);
@@ -651,10 +653,10 @@ GtkWidget *track_menu_popover_new(Track *track, TrackContext context, Player *pl
      * трек можно продублировать сразу за собой. */
     GMenu *playback = g_menu_new();
     if (context == TRACK_CONTEXT_QUEUE) {
-        g_menu_append(playback, "Дублировать", "track.duplicate");
+        g_menu_append(playback, _("Дублировать"), "track.duplicate");
     } else {
-        g_menu_append(playback, "Играть далее", "track.play-next");
-        g_menu_append(playback, "Добавить в очередь", "track.append");
+        g_menu_append(playback, _("Играть далее"), "track.play-next");
+        g_menu_append(playback, _("Добавить в очередь"), "track.append");
     }
     g_menu_append_section(menu, NULL, G_MENU_MODEL(playback));
     g_object_unref(playback);
@@ -665,7 +667,7 @@ GtkWidget *track_menu_popover_new(Track *track, TrackContext context, Player *pl
         : FALSE;
 
     GMenu *lists = g_menu_new();
-    g_menu_append(lists, "Добавить в любимые", "track.favorite");
+    g_menu_append(lists, _("Добавить в любимые"), "track.favorite");
 
     GPtrArray *playlists = playlist_list_cb ? playlist_list_cb(playlist_cb_data) : NULL;
     GMenu *submenu = g_menu_new();
@@ -709,7 +711,7 @@ GtkWidget *track_menu_popover_new(Track *track, TrackContext context, Player *pl
         }
     }
     if (playlist_items > 0) {
-        g_menu_append_submenu(lists, "Добавить в плейлисты", G_MENU_MODEL(submenu));
+        g_menu_append_submenu(lists, _("Добавить в плейлисты"), G_MENU_MODEL(submenu));
     }
     g_object_unref(submenu);
 
@@ -718,7 +720,7 @@ GtkWidget *track_menu_popover_new(Track *track, TrackContext context, Player *pl
 
     /* Сведения о треке — отдельной секцией в самом низу. */
     GMenu *info = g_menu_new();
-    g_menu_append(info, "Сведения", "track.show-info");
+    g_menu_append(info, _("Сведения"), "track.show-info");
     g_menu_append_section(menu, NULL, G_MENU_MODEL(info));
     g_object_unref(info);
 
@@ -745,7 +747,7 @@ GtkWidget *track_menu_button_new(void) {
     GtkWidget *btn = gtk_menu_button_new();
     gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(btn), "view-more-symbolic");
     gtk_widget_add_css_class(btn, "flat");
-    gtk_widget_set_tooltip_text(btn, "Меню трека");
+    gtk_widget_set_tooltip_text(btn, _("Меню трека"));
     gtk_widget_set_valign(btn, GTK_ALIGN_CENTER);
     return btn;
 }

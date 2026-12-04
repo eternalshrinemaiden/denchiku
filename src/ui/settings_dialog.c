@@ -2,6 +2,8 @@
 #include "settings.h"
 #include "tag_editor.h"
 
+#include <glib/gi18n.h>
+
 typedef struct {
     gboolean *field;
     SettingsCategory category;
@@ -126,7 +128,7 @@ static void separator_list_refresh(SeparatorList *list) {
 
         GtkWidget *remove = gtk_button_new_from_icon_name("window-close-symbolic");
         gtk_widget_add_css_class(remove, "flat");
-        gtk_widget_set_tooltip_text(remove, "Удалить разделитель");
+        gtk_widget_set_tooltip_text(remove, _("Удалить разделитель"));
         RemoveCtx *ctx = g_new0(RemoveCtx, 1);
         ctx->list = list;
         ctx->token = g_strdup(token);
@@ -142,7 +144,7 @@ static void separator_list_refresh(SeparatorList *list) {
      * как обычный текст: разметка по умолчанию сломалась бы на «&». */
     adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(list->expander), FALSE);
     adw_expander_row_set_subtitle(list->expander,
-        separators->len > 0 ? summary->str : "Разделителей нет");
+        separators->len > 0 ? summary->str : _("Разделителей нет"));
     g_string_free(summary, TRUE);
 }
 
@@ -158,13 +160,13 @@ static void build_separator_section(AdwPreferencesPage *page, const char *owner_
     list->user_data = user_data;
 
     AdwExpanderRow *expander = ADW_EXPANDER_ROW(adw_expander_row_new());
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(expander), "Разделители");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(expander), _("Разделители"));
     list->expander = expander;
     adw_preferences_group_add(group, GTK_WIDGET(expander));
     g_object_bind_property(master, "active", expander, "sensitive", G_BINDING_SYNC_CREATE);
 
     AdwEntryRow *entry = ADW_ENTRY_ROW(adw_entry_row_new());
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(entry), "Добавить разделитель");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(entry), _("Добавить разделитель"));
     /* У AdwEntryRow нет subtitle/placeholder-API, а заголовок сам служит
      * подсказкой; отдельный subtitle был недопустимым приведением к ActionRow. */
     adw_entry_row_set_show_apply_button(entry, TRUE);
@@ -188,13 +190,13 @@ static void on_count_percent_changed(GtkSpinButton *spin, gpointer user_data) {
 
 static void build_playback_section(AdwPreferencesPage *page) {
     AdwPreferencesGroup *group = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
-    adw_preferences_group_set_title(group, "Воспроизведение");
+    adw_preferences_group_set_title(group, _("Воспроизведение"));
     adw_preferences_group_set_description(group,
-        "Сколько процентов трека нужно прослушать, чтобы запуск попал в "
-        "статистику «популярного».");
+        _("Сколько процентов трека нужно прослушать, чтобы запуск попал в "
+        "статистику «популярного»."));
 
     AdwActionRow *row = ADW_ACTION_ROW(adw_action_row_new());
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), "Порог прослушивания");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), _("Порог прослушивания"));
 
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     gtk_widget_set_valign(box, GTK_ALIGN_CENTER);
@@ -261,7 +263,7 @@ static void tag_editor_rebuild(TagEditorSection *sec) {
         selected = sec->apps->len;
     }
 
-    gtk_string_list_append(model, "Не выбрано");
+    gtk_string_list_append(model, _("Не выбрано"));
     sec->none_index = sec->apps->len + (sec->custom_value ? 1 : 0);
     if (!editor || !*editor)
         selected = sec->none_index;
@@ -323,7 +325,7 @@ static void on_pick_app_clicked(GtkButton *btn, gpointer data) {
     (void)btn;
     TagEditorSection *sec = data;
     GtkFileDialog *fd = gtk_file_dialog_new();
-    gtk_file_dialog_set_title(fd, "Выбор приложения для тегов");
+    gtk_file_dialog_set_title(fd, _("Выбор приложения для тегов"));
     gtk_file_dialog_open(fd, sec->parent, NULL, on_pick_app_finish, sec);
     g_object_unref(fd);
 }
@@ -336,19 +338,19 @@ static void build_tag_editor_section(AdwPreferencesPage *page, GtkWindow *parent
     sec->apps = tag_editor_candidate_apps();
 
     AdwPreferencesGroup *group = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
-    adw_preferences_group_set_title(group, "Теги");
+    adw_preferences_group_set_title(group, _("Теги"));
     adw_preferences_group_set_description(group,
-        "Приложение, которым открываются треки для правки тегов (например, "
-        "Ear Tag, EasyTAG, Kid3).");
+        _("Приложение, которым открываются треки для правки тегов (например, "
+        "Ear Tag, EasyTAG, Kid3)."));
 
     sec->combo = ADW_COMBO_ROW(adw_combo_row_new());
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(sec->combo), "Редактор тегов");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(sec->combo), _("Редактор тегов"));
     g_signal_connect(sec->combo, "notify::selected",
                      G_CALLBACK(on_tag_editor_selected), sec);
     adw_preferences_group_add(group, GTK_WIDGET(sec->combo));
 
     AdwButtonRow *pick = ADW_BUTTON_ROW(adw_button_row_new());
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(pick), "Выбрать другое приложение…");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(pick), _("Выбрать другое приложение…"));
     g_signal_connect(pick, "activated", G_CALLBACK(on_pick_app_clicked), sec);
     adw_preferences_group_add(group, GTK_WIDGET(pick));
 
@@ -425,7 +427,7 @@ static void on_add_folder(GtkButton *btn, gpointer data) {
     (void)btn;
     FolderSection *fs = data;
     GtkFileDialog *fd = gtk_file_dialog_new();
-    gtk_file_dialog_set_title(fd, "Выбор папки с музыкой");
+    gtk_file_dialog_set_title(fd, _("Выбор папки с музыкой"));
     gtk_file_dialog_select_folder(fd, fs->parent, NULL, on_add_folder_finish, fs);
     g_object_unref(fd);
 }
@@ -449,7 +451,7 @@ static void folder_list_refresh(FolderSection *fs) {
 
         GtkWidget *remove = gtk_button_new_from_icon_name("user-trash-symbolic");
         gtk_widget_add_css_class(remove, "flat");
-        gtk_widget_set_tooltip_text(remove, "Убрать папку");
+        gtk_widget_set_tooltip_text(remove, _("Убрать папку"));
         RemoveFolderCtx *ctx = g_new0(RemoveFolderCtx, 1);
         ctx->section = fs;
         ctx->path = g_strdup(path);
@@ -462,7 +464,7 @@ static void folder_list_refresh(FolderSection *fs) {
     }
 
     AdwButtonRow *add = ADW_BUTTON_ROW(adw_button_row_new());
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(add), "Добавить папку…");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(add), _("Добавить папку…"));
     adw_button_row_set_start_icon_name(add, "folder-open-symbolic");
     g_signal_connect(add, "activated", G_CALLBACK(on_add_folder), fs);
     adw_preferences_group_add(fs->group, GTK_WIDGET(add));
@@ -479,10 +481,10 @@ static void build_folders_section(AdwPreferencesPage *page, GtkWindow *parent,
     fs->user_data = user_data;
 
     fs->group = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
-    adw_preferences_group_set_title(fs->group, "Папки медиатеки");
+    adw_preferences_group_set_title(fs->group, _("Папки медиатеки"));
     adw_preferences_group_set_description(fs->group,
-        "Папки, в которых Denchiku ищет музыку. По умолчанию — системная "
-        "папка «Музыка»; можно добавить свои.");
+        _("Папки, в которых Denchiku ищет музыку. По умолчанию — системная "
+        "папка «Музыка»; можно добавить свои."));
     adw_preferences_page_add(page, fs->group);
 
     folder_list_refresh(fs);
@@ -500,12 +502,12 @@ static void settings_dialog_build(GtkWindow *parent,
 
     /* ------------------------ Исполнители ------------------------ */
     AdwPreferencesGroup *ag = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
-    adw_preferences_group_set_title(ag, "Исполнители");
+    adw_preferences_group_set_title(ag, _("Исполнители"));
     adw_preferences_group_set_description(ag,
-        "Разбивать тег исполнителя или исполнителя альбома на нескольких "
-        "исполнителей. Например, «A feat. B» попадёт и к «A», и к «B».");
+        _("Разбивать тег исполнителя или исполнителя альбома на нескольких "
+        "исполнителей. Например, «A feat. B» попадёт и к «A», и к «B»."));
 
-    AdwSwitchRow *a_master = make_switch("Разбивать по разделителям",
+    AdwSwitchRow *a_master = make_switch(_("Разбивать по разделителям"),
                                          &s->artists.enabled,
                                          SETTINGS_CATEGORY_ARTISTS, on_changed, user_data);
     adw_preferences_group_add(ag, GTK_WIDGET(a_master));
@@ -515,12 +517,12 @@ static void settings_dialog_build(GtkWindow *parent,
 
     /* -------------------------- Жанры ---------------------------- */
     AdwPreferencesGroup *gg = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
-    adw_preferences_group_set_title(gg, "Жанры");
+    adw_preferences_group_set_title(gg, _("Жанры"));
     adw_preferences_group_set_description(gg,
-        "Разбивать тег жанра на несколько жанров. Например, «Rock, Pop» "
-        "попадёт и к «Rock», и к «Pop».");
+        _("Разбивать тег жанра на несколько жанров. Например, «Rock, Pop» "
+        "попадёт и к «Rock», и к «Pop»."));
 
-    AdwSwitchRow *g_master = make_switch("Разбивать по разделителям",
+    AdwSwitchRow *g_master = make_switch(_("Разбивать по разделителям"),
                                          &s->genres.enabled,
                                          SETTINGS_CATEGORY_GENRES, on_changed, user_data);
     adw_preferences_group_add(gg, GTK_WIDGET(g_master));
@@ -538,14 +540,14 @@ static void settings_dialog_build(GtkWindow *parent,
     build_tag_editor_section(page, parent);
 
     AdwHeaderBar *hb = ADW_HEADER_BAR(adw_header_bar_new());
-    adw_header_bar_set_title_widget(hb, GTK_WIDGET(adw_window_title_new("Настройки", NULL)));
+    adw_header_bar_set_title_widget(hb, GTK_WIDGET(adw_window_title_new(_("Настройки"), NULL)));
 
     AdwToolbarView *tv = ADW_TOOLBAR_VIEW(adw_toolbar_view_new());
     adw_toolbar_view_add_top_bar(tv, GTK_WIDGET(hb));
     adw_toolbar_view_set_content(tv, GTK_WIDGET(page));
 
     AdwDialog *dialog = adw_dialog_new();
-    adw_dialog_set_title(dialog, "Настройки");
+    adw_dialog_set_title(dialog, _("Настройки"));
     adw_dialog_set_content_width(dialog, 460);
     adw_dialog_set_child(dialog, GTK_WIDGET(tv));
     adw_dialog_present(dialog, GTK_WIDGET(parent));

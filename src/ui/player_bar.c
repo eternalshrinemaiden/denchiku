@@ -2,6 +2,7 @@
 #include "queue_view.h"
 #include "track.h"
 #include "ui_helpers.h"
+#include <glib/gi18n.h>
 #include <gst/gst.h>
 
 #define COVER_SIZE 64            /* обложка в нижнем баре */
@@ -523,12 +524,12 @@ static GtkWidget *build_controls_row(PlayerBar *pb, int spacing, int play_width)
     /* Перемешивание — слева от «предыдущий», повтор — справа от «следующий». */
     GtkWidget *shuffle_btn = gtk_toggle_button_new();
     gtk_button_set_icon_name(GTK_BUTTON(shuffle_btn), "media-playlist-shuffle-symbolic");
-    gtk_widget_set_tooltip_text(shuffle_btn, "Перемешать");
+    gtk_widget_set_tooltip_text(shuffle_btn, _("Перемешать"));
     gtk_widget_add_css_class(shuffle_btn, "flat");
     gtk_widget_set_valign(shuffle_btn, GTK_ALIGN_CENTER);
 
     GtkWidget *repeat_btn = gtk_button_new_from_icon_name("media-playlist-repeat-symbolic");
-    gtk_widget_set_tooltip_text(repeat_btn, "Повтор выключен");
+    gtk_widget_set_tooltip_text(repeat_btn, _("Повтор выключен"));
     gtk_widget_add_css_class(repeat_btn, "flat");
     gtk_widget_set_valign(repeat_btn, GTK_ALIGN_CENTER);
 
@@ -697,7 +698,7 @@ static GtkWidget *build_bar_content(PlayerBar *pb) {
     build_volume_row(pb, 120);
     pb->queue_btn = gtk_toggle_button_new();
     gtk_button_set_icon_name(GTK_BUTTON(pb->queue_btn), "view-list-symbolic");
-    gtk_widget_set_tooltip_text(pb->queue_btn, "Очередь");
+    gtk_widget_set_tooltip_text(pb->queue_btn, _("Очередь"));
     gtk_widget_add_css_class(pb->queue_btn, "flat");
     gtk_widget_set_valign(pb->queue_btn, GTK_ALIGN_CENTER);
     gtk_box_append(GTK_BOX(pb->volume_box), pb->queue_btn);
@@ -813,7 +814,7 @@ static GtkWidget *build_fullscreen_content(PlayerBar *pb) {
 
     pb->queue_btn = gtk_toggle_button_new();
     gtk_button_set_icon_name(GTK_BUTTON(pb->queue_btn), "view-list-symbolic");
-    gtk_widget_set_tooltip_text(pb->queue_btn, "Очередь");
+    gtk_widget_set_tooltip_text(pb->queue_btn, _("Очередь"));
     gtk_widget_add_css_class(pb->queue_btn, "flat");
     gtk_widget_set_valign(pb->queue_btn, GTK_ALIGN_CENTER);
     g_signal_connect(pb->queue_btn, "toggled",
@@ -943,13 +944,13 @@ void player_bar_refresh(PlayerBar *pb) {
                                       : "media-playlist-repeat-symbolic");
         if (mode == PLAYER_REPEAT_OFF) {
             gtk_widget_remove_css_class(pb->repeat_btn, "accent");
-            gtk_widget_set_tooltip_text(pb->repeat_btn, "Повтор выключен");
+            gtk_widget_set_tooltip_text(pb->repeat_btn, _("Повтор выключен"));
         } else if (mode == PLAYER_REPEAT_ALL) {
             gtk_widget_add_css_class(pb->repeat_btn, "accent");
-            gtk_widget_set_tooltip_text(pb->repeat_btn, "Повтор очереди");
+            gtk_widget_set_tooltip_text(pb->repeat_btn, _("Повтор очереди"));
         } else {
             gtk_widget_add_css_class(pb->repeat_btn, "accent");
-            gtk_widget_set_tooltip_text(pb->repeat_btn, "Повтор трека");
+            gtk_widget_set_tooltip_text(pb->repeat_btn, _("Повтор трека"));
         }
     }
 

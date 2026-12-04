@@ -1,5 +1,6 @@
 #include "track.h"
 #include "settings.h"
+#include <glib/gi18n.h>
 #include <string.h>
 
 /* Год из начала ISO-даты (первые 4 цифры) или 0, если дата пуста/битая. */
@@ -25,12 +26,12 @@ static guint date_digits(const char *date, guint start, guint ndigits) {
 }
 
 static const char *const MONTHS_NOM[] = {
-    "январь", "февраль", "март", "апрель", "май", "июнь",
-    "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"
+    N_("январь"), N_("февраль"), N_("март"), N_("апрель"), N_("май"), N_("июнь"),
+    N_("июль"), N_("август"), N_("сентябрь"), N_("октябрь"), N_("ноябрь"), N_("декабрь")
 };
 static const char *const MONTHS_GEN[] = {
-    "января", "февраля", "марта", "апреля", "мая", "июня",
-    "июля", "августа", "сентября", "октября", "ноября", "декабря"
+    N_("января"), N_("февраля"), N_("марта"), N_("апреля"), N_("мая"), N_("июня"),
+    N_("июля"), N_("августа"), N_("сентября"), N_("октября"), N_("ноября"), N_("декабря")
 };
 
 int track_date_compare(const char *a, const char *b) {
@@ -61,13 +62,13 @@ char *track_date_display(const char *date) {
     if (m < 1 || m > 12) return g_strdup_printf("%04u", y);
 
     /* Год и месяц. */
-    if (date[7] != '-') return g_strdup_printf("%s %04u", MONTHS_NOM[m - 1], y);
+    if (date[7] != '-') return g_strdup_printf("%s %04u", _(MONTHS_NOM[m - 1]), y);
 
     guint d = date_digits(date, 8, 2);
-    if (d < 1 || d > 31) return g_strdup_printf("%s %04u", MONTHS_NOM[m - 1], y);
+    if (d < 1 || d > 31) return g_strdup_printf("%s %04u", _(MONTHS_NOM[m - 1]), y);
 
     /* Полная дата. */
-    return g_strdup_printf("%u %s %04u", d, MONTHS_GEN[m - 1], y);
+    return g_strdup_printf("%u %s %04u", d, _(MONTHS_GEN[m - 1]), y);
 }
 
 char *track_album_key(const char *album, const char *album_artist) {
@@ -124,6 +125,12 @@ char **track_split_genres(const char *genre_tag) {
 gboolean track_is_single(const Track *t) {
     if (!t || !t->album || !*t->album) return TRUE;
     return g_strcmp0(t->album, TRACK_UNKNOWN_ALBUM) == 0;
+}
+
+const char *track_display_album(const char *album) {
+    if (g_strcmp0(album, TRACK_UNKNOWN_ALBUM) == 0)
+        return _("Неизвестный альбом");
+    return album;
 }
 
 Track *track_new(const char *uri, const char *title, const char *artist,
