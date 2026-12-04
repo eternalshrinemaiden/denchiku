@@ -96,6 +96,7 @@ sources = files(
   'src/ui/artists_view.c',
   'src/ui/genres_view.c',
   'src/ui/tracks_view.c',
+  'src/ui/search_view.c',
   'src/ui/playlists_view.c',
   'src/ui/library_view.c',
   'src/ui/queue_view.c',

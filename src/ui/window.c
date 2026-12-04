@@ -5,6 +5,7 @@
 #include "playlists_view.h"
 #include "queue_view.h"
 #include "scanner.h"
+#include "search_view.h"
 #include "settings.h"
 #include "settings_dialog.h"
 #include "state.h"
@@ -20,6 +21,7 @@
 typedef struct {
     LibraryView *library_view;
     PlaylistsView *playlists_view;
+    SearchView *search_view;
     QueueView *queue_view;
     PlayerBar *player_bar;
     PlayerBar *full_player;
@@ -46,17 +48,22 @@ typedef struct {
     GPtrArray *current_tracks;
     guint queue_version;      /* последняя увиденная версия состава очереди */
     char *last_playing_uri;   /* трек, для которого уже обновлена подсветка */
+    char *section_before_search; /* раздел, в который возвращает «назад» из поиска */
+    char *playlist_before_search; /* конкретный плейлист, открытый до поиска (или NULL) */
 } WindowState;
 
 static void window_state_free(WindowState *ws) {
     library_view_free(ws->library_view);
     playlists_view_free(ws->playlists_view);
+    search_view_free(ws->search_view);
     queue_view_free(ws->queue_view);
     player_bar_free(ws->player_bar);
     player_bar_free(ws->full_player);
     if (ws->watcher) watcher_free(ws->watcher);
     if (ws->current_tracks) g_ptr_array_unref(ws->current_tracks);
     g_free(ws->last_playing_uri);
+    g_free(ws->section_before_search);
+    g_free(ws->playlist_before_search);
     state_free(ws->state);
     g_free(ws);
 }
@@ -125,6 +132,7 @@ static void on_player_updated(Player *player, gpointer user_data) {
         ws->last_playing_uri = g_strdup(uri);
         library_view_refresh_playing(ws->library_view);
         playlists_view_refresh_playing(ws->playlists_view, uri);
+        search_view_refresh_playing(ws->search_view, uri);
     }
 }
 
@@ -143,6 +151,7 @@ void main_window_set_tracks(GtkWidget *window, GPtrArray *tracks) {
     ui_dominant_color_cache_clear();
     library_view_set_tracks(ws->library_view, tracks);
     playlists_view_set_tracks(ws->playlists_view, tracks);
+    search_view_set_tracks(ws->search_view, tracks);
 }
 
 void main_window_set_scanning(GtkWidget *window, gboolean scanning) {
@@ -293,6 +302,12 @@ static void on_shortcuts_action(GSimpleAction *action, GVariant *param, gpointer
         "            </child>"
         "            <child>"
         "              <object class='GtkShortcutsShortcut'>"
+        "                <property name='title'>Поиск по медиатеке</property>"
+        "                <property name='accelerator'>&lt;Primary&gt;f</property>"
+        "              </object>"
+        "            </child>"
+        "            <child>"
+        "              <object class='GtkShortcutsShortcut'>"
         "                <property name='title'>Комбинации клавиш</property>"
         "                <property name='accelerator'>&lt;Primary&gt;question</property>"
         "              </object>"
@@ -343,6 +358,8 @@ static void on_settings_changed(SettingsCategory category, gpointer user_data) {
         library_view_regroup_artists(ws->library_view, ws->current_tracks);
     else
         library_view_regroup_genres(ws->library_view, ws->current_tracks);
+    /* Группировка исполнителей/жанров в результатах поиска зависит от настроек. */
+    search_view_refresh(ws->search_view);
 }
 
 static void on_settings_action(GSimpleAction *action, GVariant *param, gpointer user_data) {
@@ -385,6 +402,79 @@ static void select_sidebar_page(WindowState *ws, const char *page_id) {
     }
 }
 
+/* ===== поиск по медиатеке ===== */
+
+/* Открывает страницу поиска: запоминаем текущий раздел (для «назад»), снимаем
+ * выделение сайдбара (иначе подсвеченный раздел остался бы активным) и
+ * переключаем стек. */
+static void window_open_search(WindowState *ws) {
+    const char *cur = gtk_stack_get_visible_child_name(ws->content_stack);
+    if (g_strcmp0(cur, "search") != 0) {
+        g_free(ws->section_before_search);
+        ws->section_before_search = g_strdup(cur);
+        /* Запоминаем конкретный плейлист: имя раздела «playlists» не различает
+         * их, а первая такая строка — «Любимые треки». */
+        g_free(ws->playlist_before_search);
+        ws->playlist_before_search = NULL;
+        GtkListBoxRow *sel = gtk_list_box_get_selected_row(ws->sidebar_list);
+        if (sel) {
+            const char *path = g_object_get_data(G_OBJECT(sel), "playlist-path");
+            if (path && *path) ws->playlist_before_search = g_strdup(path);
+        }
+        gtk_list_box_unselect_all(ws->sidebar_list);
+        gtk_stack_set_visible_child_name(ws->content_stack, "search");
+        if (adw_overlay_split_view_get_collapsed(ws->split_view))
+            adw_overlay_split_view_set_show_sidebar(ws->split_view, FALSE);
+    }
+    search_view_activate(ws->search_view, NULL);
+}
+
+static void on_search_button_clicked(GtkButton *btn, gpointer user_data) {
+    (void)btn;
+    WindowState *ws = user_data;
+    window_open_search(ws);
+}
+
+static void on_search_action(GSimpleAction *action, GVariant *param, gpointer user_data) {
+    (void)action; (void)param;
+    WindowState *ws = g_object_get_data(G_OBJECT(user_data), "window-state");
+    if (ws) window_open_search(ws);
+}
+
+/* «Назад»/Esc из поиска: возвращаем раздел, из которого поиск открыли. */
+static void on_search_close(gpointer user_data) {
+    WindowState *ws = user_data;
+    const char *target = ws->section_before_search;
+    if (!target || !*target || g_strcmp0(target, "search") == 0) target = "albums";
+
+    /* Для плейлистов восстанавливаем именно прежний: выбор раздела по page-id
+     * «playlists» выделил бы первую строку с этим id, а ей идут «Любимые треки». */
+    if (g_strcmp0(target, "playlists") == 0 && ws->playlist_before_search) {
+        for (GtkWidget *row = gtk_widget_get_first_child(GTK_WIDGET(ws->sidebar_list));
+             row != NULL; row = gtk_widget_get_next_sibling(row)) {
+            if (!GTK_IS_LIST_BOX_ROW(row)) continue;
+            const char *path = g_object_get_data(G_OBJECT(row), "playlist-path");
+            if (g_strcmp0(path, ws->playlist_before_search) == 0) {
+                gtk_list_box_select_row(ws->sidebar_list, GTK_LIST_BOX_ROW(row));
+                gtk_stack_set_visible_child_name(ws->content_stack, "playlists");
+                return;
+            }
+        }
+    }
+
+    select_sidebar_page(ws, target);
+    gtk_stack_set_visible_child_name(ws->content_stack, target);
+}
+
+/* Клик по жанровому чипу в результатах: переключаемся на «Жанры» с фильтром. */
+static void on_search_open_genre(const char *genre, gpointer user_data) {
+    WindowState *ws = user_data;
+    if (!genre || !*genre) return;
+    select_sidebar_page(ws, "genres");
+    gtk_stack_set_visible_child_name(ws->content_stack, "genres");
+    library_view_select_genre(ws->library_view, genre);
+}
+
 static void on_sidebar_row_selected(GtkListBox *box, GtkListBoxRow *row, gpointer user_data) {
     (void)box;
     if (!row) return;
@@ -414,6 +504,10 @@ static void on_track_open_album(const char *album, const char *album_artist,
     if (!album || !*album) return;
 
     const char *section = gtk_stack_get_visible_child_name(ws->content_stack);
+    if (g_strcmp0(section, "search") == 0) {
+        search_view_open_album(ws->search_view, album, album_artist);
+        return;
+    }
     if (g_strcmp0(section, "playlists") == 0) {
         playlists_view_open_album(ws->playlists_view, album, album_artist);
         return;
@@ -430,6 +524,10 @@ static void on_track_open_artist(const char *artist, gpointer user_data) {
     if (!artist || !*artist) return;
 
     const char *section = gtk_stack_get_visible_child_name(ws->content_stack);
+    if (g_strcmp0(section, "search") == 0) {
+        search_view_open_artist(ws->search_view, artist);
+        return;
+    }
     if (g_strcmp0(section, "playlists") == 0) {
         playlists_view_open_artist(ws->playlists_view, artist);
         return;
@@ -541,6 +639,7 @@ static GtkWidget *create_primary_menu_button(void) {
     GMenu *menu = g_menu_new();
 
     GMenu *section_lib = g_menu_new();
+    g_menu_append(section_lib, "Поиск", "win.search");
     g_menu_append(section_lib, "Обновить медиатеку", "win.refresh");
     g_menu_append_section(menu, NULL, G_MENU_MODEL(section_lib));
 
@@ -688,6 +787,7 @@ GtkWidget *main_window_new(AdwApplication *app, Player *player) {
 
     const GActionEntry win_entries[] = {
         { "refresh",   on_refresh_action,   NULL, NULL, NULL, {0} },
+        { "search",    on_search_action,    NULL, NULL, NULL, {0} },
         { "settings",  on_settings_action,  NULL, NULL, NULL, {0} },
         { "shortcuts", on_shortcuts_action, NULL, NULL, NULL, {0} },
         { "about",     on_about_action,     NULL, NULL, NULL, {0} },
@@ -712,7 +812,14 @@ GtkWidget *main_window_new(AdwApplication *app, Player *player) {
     AdwHeaderBar *sidebar_hb = ADW_HEADER_BAR(adw_header_bar_new());
     adw_header_bar_set_show_end_title_buttons(sidebar_hb, FALSE);
     adw_header_bar_set_title_widget(sidebar_hb, GTK_WIDGET(adw_window_title_new("Музыка", NULL)));
-    
+
+    /* Кнопка поиска — слева от заголовка «Музыка». */
+    GtkWidget *search_btn = gtk_button_new_from_icon_name("system-search-symbolic");
+    gtk_widget_add_css_class(search_btn, "flat");
+    gtk_widget_set_tooltip_text(search_btn, "Поиск (Ctrl+F)");
+    g_signal_connect(search_btn, "clicked", G_CALLBACK(on_search_button_clicked), ws);
+    adw_header_bar_pack_start(sidebar_hb, search_btn);
+
     adw_header_bar_pack_end(sidebar_hb, create_primary_menu_button());
 
     GtkWidget *spinner = gtk_spinner_new();
@@ -792,6 +899,13 @@ ws->content_stack = GTK_STACK(gtk_stack_new());
 gtk_stack_set_transition_type(ws->content_stack, GTK_STACK_TRANSITION_TYPE_CROSSFADE);
     ws->library_view = library_view_new(player, ws->split_view);
     library_view_attach_to_stack(ws->library_view, ws->content_stack);
+    /* Поиск — отдельный раздел стека: он охватывает всю медиатеку и владеет
+     * собственным стеком навигации для страниц альбома/исполнителя. */
+    ws->search_view = search_view_new(player, ws->split_view);
+    gtk_stack_add_named(ws->content_stack, search_view_get_widget(ws->search_view),
+                        "search");
+    search_view_set_close_cb(ws->search_view, on_search_close, ws);
+    search_view_set_open_genre_cb(ws->search_view, on_search_open_genre, ws);
     /* Восстанавливаем вид браузера альбомов (размер элементов и сортировку). */
     {
         ViewControls *vc = library_view_get_view_controls(ws->library_view);

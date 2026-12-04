@@ -157,11 +157,13 @@ int main(int argc, char **argv) {
 
     /* Назначение комбинаций клавиш */
     const char *refresh_accels[]   = { "F5", "<Primary>r", NULL };
+    const char *search_accels[]    = { "<Primary>f", NULL };
     const char *settings_accels[]  = { "<Primary>comma", NULL };
     const char *shortcuts_accels[] = { "<Primary>question", NULL };
     const char *quit_accels[]      = { "<Primary>q", NULL };
 
     gtk_application_set_accels_for_action(GTK_APPLICATION(app), "win.refresh", refresh_accels);
+    gtk_application_set_accels_for_action(GTK_APPLICATION(app), "win.search", search_accels);
     gtk_application_set_accels_for_action(GTK_APPLICATION(app), "win.settings", settings_accels);
     gtk_application_set_accels_for_action(GTK_APPLICATION(app), "win.shortcuts", shortcuts_accels);
     gtk_application_set_accels_for_action(GTK_APPLICATION(app), "app.quit", quit_accels);
